@@ -1,0 +1,6 @@
+{
+  "name": "DrixGO",
+  "description": "The smarter way to move. Real-time South African minibus taxi booking, live seat availability, driver dispatch, and fleet control platform.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

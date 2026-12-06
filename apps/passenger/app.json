@@ -1,0 +1,47 @@
+{
+  "expo": {
+    "name": "DrixGO Passenger",
+    "slug": "drixgo-passenger",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "drixgo-passenger",
+    "icon": "./assets/icon.jpg",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/icon.jpg",
+      "resizeMode": "contain",
+      "backgroundColor": "#08101E"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.drixgo.passenger",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "DrixGO uses your live GPS location to show nearby minibus taxis, taxi ranks, and accurate pickup ETAs."
+      }
+    },
+    "android": {
+      "package": "com.drixgo.passenger",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon.jpg",
+        "backgroundColor": "#08101E"
+      },
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION"
+      ],
+      "config": {
+        "googleMaps": {
+          "apiKey": ""
+        }
+      }
+    },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow DrixGO Passenger to access your location to discover nearby taxis and ranks."
+        }
+      ]
+    ]
+  }
+}

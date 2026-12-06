@@ -1,0 +1,25 @@
+{
+  "name": "drixgo-monorepo",
+  "private": true,
+  "version": "1.0.0",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:control": "npm --workspace=@drixgo/control run dev",
+    "build:control": "npm --workspace=@drixgo/control run build",
+    "preview:control": "npm --workspace=@drixgo/control run preview",
+    "start:passenger": "npm --workspace=@drixgo/passenger run start",
+    "android:passenger": "npm --workspace=@drixgo/passenger run android",
+    "ios:passenger": "npm --workspace=@drixgo/passenger run ios",
+    "start:driver": "npm --workspace=@drixgo/driver run start",
+    "android:driver": "npm --workspace=@drixgo/driver run android",
+    "ios:driver": "npm --workspace=@drixgo/driver run ios",
+    "lint:shared": "npm --workspace=@drixgo/shared run typecheck",
+    "lint:control": "npm --workspace=@drixgo/control run lint",
+    "lint:passenger": "npm --workspace=@drixgo/passenger run lint",
+    "lint:driver": "npm --workspace=@drixgo/driver run lint",
+    "lint": "npm run lint:shared && npm run lint:control && npm run lint:passenger && npm run lint:driver"
+  }
+}

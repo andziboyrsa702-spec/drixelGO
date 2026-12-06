@@ -1,0 +1,169 @@
+import React from 'react';
+import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import {
+  formatTimestamp,
+  formatZar,
+  rateBookingParticipant,
+} from '@drixgo/shared';
+import { usePassenger } from '../context/PassengerContext';
+import { COLORS } from '../theme';
+
+export function TripsScreen() {
+  const { firebaseUser, bookings, setAuthModalOpen } = usePassenger();
+
+  if (!firebaseUser) {
+    return (
+      <View style={styles.authGate}>
+        <Ionicons name="receipt-outline" size={40} color={COLORS.navy900} />
+        <Text style={styles.gateTitle}>Your DrixGO Trip Receipts</Text>
+        <Text style={styles.gateSub}>
+          Sign in to view active boarding PINs, trip history, ZAR receipts, and driver ratings.
+        </Text>
+        <Pressable onPress={() => setAuthModalOpen(true)} style={styles.signInBtn}>
+          <Text style={styles.signInBtnText}>Sign In or Create Account</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  return (
+    <FlatList
+      style={styles.root}
+      contentContainerStyle={styles.content}
+      data={bookings}
+      keyExtractor={(b) => b.id}
+      ListHeaderComponent={
+        <View style={styles.header}>
+          <Text style={styles.title}>My Trips & Receipts</Text>
+          <Text style={styles.subtitle}>{bookings.length} recorded trip(s)</Text>
+        </View>
+      }
+      ListEmptyComponent={
+        <View style={styles.emptyBox}>
+          <Text style={styles.emptyTitle}>No trips yet</Text>
+          <Text style={styles.emptySub}>
+            Discover a nearby minibus taxi on the Map tab to reserve your first seat.
+          </Text>
+        </View>
+      }
+      renderItem={({ item: b }) => (
+        <View style={styles.card}>
+          <View style={styles.row}>
+            <Text style={styles.plate}>{b.registrationPlate}</Text>
+            <View style={styles.statusBadge}>
+              <Text style={styles.statusText}>{b.status.replace('_', ' ').toUpperCase()}</Text>
+            </View>
+          </View>
+
+          <Text style={styles.route}>{b.routeName}</Text>
+          <Text style={styles.addr}>
+            {b.pickupAddress} → {b.destinationAddress}
+          </Text>
+
+          <View style={styles.metaGrid}>
+            <Text style={styles.metaItem}>
+              Seats: <Text style={styles.bold}>{b.seatsRequested}</Text>
+            </Text>
+            <Text style={styles.metaItem}>
+              Fare: <Text style={styles.bold}>{formatZar(b.fareZar)}</Text>
+            </Text>
+            <Text style={styles.metaItem}>
+              Pay: <Text style={styles.bold}>{b.paymentMethod}</Text>
+            </Text>
+            <Text style={styles.metaItem}>
+              PIN: <Text style={styles.bold}>{b.boardingPin}</Text>
+            </Text>
+          </View>
+
+          <Text style={styles.time}>{formatTimestamp(b.createdAt)}</Text>
+
+          {b.status === 'completed' && (
+            <View style={styles.ratingRow}>
+              <Text style={styles.ratingLabel}>
+                {b.driverRating > 0 ? 'Your driver rating:' : 'Rate your driver:'}
+              </Text>
+              <View style={styles.stars}>
+                {[1, 2, 3, 4, 5].map((star) => (
+                  <Pressable
+                    key={star}
+                    onPress={() => void rateBookingParticipant(b.id, 'driverRating', star)}
+                  >
+                    <Ionicons
+                      name={star <= b.driverRating ? 'star' : 'star-outline'}
+                      size={22}
+                      color={star <= b.driverRating ? '#F59E0B' : COLORS.slate300}
+                    />
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+          )}
+        </View>
+      )}
+    />
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: COLORS.surface },
+  content: { padding: 14, gap: 12, paddingBottom: 28 },
+  header: { marginBottom: 4 },
+  title: { fontSize: 20, fontWeight: '900', color: COLORS.navy900 },
+  subtitle: { fontSize: 12, color: COLORS.slate600, marginTop: 2 },
+  authGate: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 32,
+    gap: 10,
+    backgroundColor: COLORS.surface,
+  },
+  gateTitle: { fontSize: 18, fontWeight: '800', color: COLORS.navy900 },
+  gateSub: { fontSize: 13, color: COLORS.slate600, textAlign: 'center', lineHeight: 20 },
+  signInBtn: {
+    marginTop: 8,
+    backgroundColor: COLORS.lime,
+    paddingHorizontal: 22,
+    paddingVertical: 14,
+    borderRadius: 14,
+  },
+  signInBtnText: { fontSize: 14, fontWeight: '700', color: COLORS.white },
+  emptyBox: { alignItems: 'center', paddingVertical: 48, gap: 6 },
+  emptyTitle: { fontSize: 15, fontWeight: '800', color: COLORS.navy900 },
+  emptySub: { fontSize: 12, color: COLORS.slate500, textAlign: 'center' },
+  card: {
+    backgroundColor: COLORS.white,
+    borderRadius: 16,
+    padding: 15,
+    borderWidth: 1,
+    borderColor: COLORS.slate200,
+    gap: 6,
+  },
+  row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  plate: { fontSize: 15, fontWeight: '900', color: COLORS.navy900 },
+  statusBadge: {
+    backgroundColor: COLORS.slate100,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  statusText: { fontSize: 10, fontWeight: '800', color: COLORS.navy800 },
+  route: { fontSize: 13, fontWeight: '700', color: COLORS.navy800 },
+  addr: { fontSize: 12, color: COLORS.slate600 },
+  metaGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 4 },
+  metaItem: { fontSize: 12, color: COLORS.slate600 },
+  bold: { fontWeight: '800', color: COLORS.navy900 },
+  time: { fontSize: 11, color: COLORS.slate400, marginTop: 2 },
+  ratingRow: {
+    marginTop: 8,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.slate100,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  ratingLabel: { fontSize: 12, fontWeight: '700', color: COLORS.slate700 },
+  stars: { flexDirection: 'row', gap: 6 },
+});

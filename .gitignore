@@ -1,0 +1,16 @@
+node_modules/
+dist/
+build/
+builds/
+.expo/
+.gmp_cache/
+.env
+.env.local
+apps/*/.env
+apps/*/.env.local
+apps/*/dist/
+apps/*/.expo/
+apps/*/android/
+apps/*/ios/
+*.log
+.DS_Store

@@ -1,0 +1,48 @@
+{
+  "expo": {
+    "name": "DrixGO Driver",
+    "slug": "drixgo-driver",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "drixgo-driver",
+    "icon": "./assets/icon.jpg",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/icon.jpg",
+      "resizeMode": "contain",
+      "backgroundColor": "#08101E"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.drixgo.driver",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "DrixGO Driver broadcasts your live minibus GPS location to nearby passengers and DrixGO Control.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "DrixGO Driver updates your live taxi location while you are online on a route."
+      }
+    },
+    "android": {
+      "package": "com.drixgo.driver",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon.jpg",
+        "backgroundColor": "#08101E"
+      },
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION"
+      ],
+      "config": {
+        "googleMaps": {
+          "apiKey": ""
+        }
+      }
+    },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow DrixGO Driver to broadcast your live taxi position to passengers on your route."
+        }
+      ]
+    ]
+  }
+}

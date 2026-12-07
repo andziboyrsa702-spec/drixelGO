@@ -1,3 +1,6 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { defineSecret, defineString } from 'firebase-functions/params';
+import { HttpsError, onCall, onRequest } from 'firebase-functions/v2/https';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions';
@@ -91,5 +94,202 @@ export const deliverUserPushNotification = onDocumentCreated(
       return;
     }
     await sendExpoPush(notification.recipientUid, notification, event.params.notificationId);
+  },
+);
+
+const PAYFAST_MERCHANT_ID = defineSecret('PAYFAST_MERCHANT_ID');
+const PAYFAST_MERCHANT_KEY = defineSecret('PAYFAST_MERCHANT_KEY');
+const PAYFAST_PASSPHRASE = defineSecret('PAYFAST_PASSPHRASE');
+const PAYFAST_MODE = defineString('PAYFAST_MODE', { default: 'sandbox' });
+const DRIXGO_PUBLIC_URL = defineString('DRIXGO_PUBLIC_URL');
+
+function payfastEncode(value: string): string {
+  return encodeURIComponent(value.trim()).replace(/%20/g, '+');
+}
+
+function payfastSignature(fields: Record<string, unknown>, passphrase: string): string {
+  const pairs = Object.entries(fields)
+    .filter(([key, value]) => key !== 'signature' && value !== undefined && value !== null && String(value) !== '')
+    .map(([key, value]) => `${key}=${payfastEncode(String(value))}`);
+  if (passphrase) pairs.push(`passphrase=${payfastEncode(passphrase)}`);
+  return createHash('md5').update(pairs.join('&')).digest('hex');
+}
+
+function payfastProcessUrl(): string {
+  return PAYFAST_MODE.value() === 'live'
+    ? 'https://www.payfast.co.za/eng/process'
+    : 'https://sandbox.payfast.co.za/eng/process';
+}
+
+function payfastValidateUrl(): string {
+  return PAYFAST_MODE.value() === 'live'
+    ? 'https://www.payfast.co.za/eng/query/validate'
+    : 'https://sandbox.payfast.co.za/eng/query/validate';
+}
+
+/**
+ * Creates a server-signed PayFast checkout. Merchant credentials and the
+ * passphrase remain in Cloud Functions secrets and are never sent to the app.
+ */
+export const createPayfastCheckout = onCall(
+  {
+    secrets: [PAYFAST_MERCHANT_ID, PAYFAST_MERCHANT_KEY, PAYFAST_PASSPHRASE],
+  },
+  async (request) => {
+    if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in before paying.');
+    const bookingId = String(request.data?.bookingId || '');
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(bookingId)) {
+      throw new HttpsError('invalid-argument', 'A valid booking ID is required.');
+    }
+
+    const bookingRef = db.collection('bookings').doc(bookingId);
+    const bookingSnap = await bookingRef.get();
+    if (!bookingSnap.exists) throw new HttpsError('not-found', 'Booking not found.');
+    const booking = bookingSnap.data()!;
+    if (booking.passengerUid !== request.auth.uid) {
+      throw new HttpsError('permission-denied', 'You can only pay for your own booking.');
+    }
+    if (booking.paymentMethod === 'cash') {
+      throw new HttpsError('failed-precondition', 'Cash bookings do not use online checkout.');
+    }
+    if (booking.paymentStatus === 'paid') {
+      throw new HttpsError('already-exists', 'This booking has already been paid.');
+    }
+    if (['cancelled', 'rejected', 'expired'].includes(String(booking.status))) {
+      throw new HttpsError('failed-precondition', 'This booking is no longer payable.');
+    }
+
+    const amount = Number(booking.fareZar);
+    if (!Number.isFinite(amount) || amount < 5 || amount > 2000) {
+      throw new HttpsError('failed-precondition', 'The booking amount is outside PayFast limits.');
+    }
+
+    const paymentId = randomUUID().replace(/-/g, '');
+    const baseUrl = DRIXGO_PUBLIC_URL.value().replace(/\/$/, '');
+    const notifyUrl = 'https://us-central1-gen-lang-client-0730244793.cloudfunctions.net/payfastItn';
+    const fields: Record<string, string> = {
+      merchant_id: PAYFAST_MERCHANT_ID.value(),
+      merchant_key: PAYFAST_MERCHANT_KEY.value(),
+      return_url: `${baseUrl}/payment/success?payment_id=${paymentId}`,
+      cancel_url: `${baseUrl}/payment/cancel?payment_id=${paymentId}`,
+      notify_url: notifyUrl,
+      m_payment_id: paymentId,
+      amount: amount.toFixed(2),
+      item_name: `DrixGO trip ${bookingId}`,
+      item_description: `Transport booking ${bookingId}`,
+      custom_str1: bookingId,
+      custom_str2: request.auth.uid,
+    };
+    fields.signature = payfastSignature(fields, PAYFAST_PASSPHRASE.value());
+
+    await db.collection('payments').doc(paymentId).create({
+      id: paymentId,
+      provider: 'payfast',
+      bookingId,
+      passengerUid: request.auth.uid,
+      amountZar: Number(amount.toFixed(2)),
+      status: 'initiated',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    return {
+      actionUrl: payfastProcessUrl(),
+      fields,
+      paymentId,
+    };
+  },
+);
+
+/**
+ * PayFast ITN endpoint: verifies signature, merchant, amount and PayFast's
+ * server-to-server validation response before settling the booking.
+ */
+export const payfastItn = onRequest(
+  {
+    region: 'us-central1',
+    secrets: [PAYFAST_MERCHANT_ID, PAYFAST_PASSPHRASE],
+  },
+  async (request, response) => {
+    if (request.method !== 'POST') {
+      response.status(405).send('Method not allowed');
+      return;
+    }
+    const payload = (request.body || {}) as Record<string, unknown>;
+    const signature = String(payload.signature || '');
+    if (!signature || signature !== payfastSignature(payload, PAYFAST_PASSPHRASE.value())) {
+      logger.warn('PayFast ITN signature validation failed');
+      response.status(400).send('Invalid signature');
+      return;
+    }
+    if (String(payload.merchant_id || '') !== PAYFAST_MERCHANT_ID.value()) {
+      response.status(400).send('Invalid merchant');
+      return;
+    }
+
+    const paymentId = String(payload.m_payment_id || '');
+    if (!/^[a-f0-9]{32}$/.test(paymentId)) {
+      response.status(400).send('Invalid payment reference');
+      return;
+    }
+    const paymentRef = db.collection('payments').doc(paymentId);
+    const paymentSnap = await paymentRef.get();
+    if (!paymentSnap.exists) {
+      response.status(404).send('Payment reference not found');
+      return;
+    }
+    const payment = paymentSnap.data()!;
+    const gross = Number(payload.amount_gross);
+    if (!Number.isFinite(gross) || Math.abs(gross - Number(payment.amountZar)) > 0.01) {
+      response.status(400).send('Payment amount mismatch');
+      return;
+    }
+    if (String(payload.payment_status || '').toUpperCase() !== 'COMPLETE') {
+      response.status(200).send('Notification received; payment not complete');
+      return;
+    }
+
+    const validationBody = new URLSearchParams(
+      Object.entries(payload).map(([key, value]) => [key, String(value ?? '')])
+    ).toString();
+    const validationResponse = await fetch(payfastValidateUrl(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: validationBody,
+    });
+    const validationText = (await validationResponse.text()).trim();
+    if (!validationResponse.ok || validationText !== 'VALID') {
+      logger.warn('PayFast server validation rejected ITN', { status: validationResponse.status, validationText });
+      response.status(400).send('PayFast server validation failed');
+      return;
+    }
+
+    const bookingRef = db.collection('bookings').doc(String(payment.bookingId));
+    await db.runTransaction(async (transaction) => {
+      const [freshPayment, freshBooking] = await Promise.all([
+        transaction.get(paymentRef),
+        transaction.get(bookingRef),
+      ]);
+      if (!freshPayment.exists || !freshBooking.exists) throw new Error('Payment or booking record missing.');
+      if (freshPayment.data()?.status === 'paid' || freshBooking.data()?.paymentStatus === 'paid') return;
+      const booking = freshBooking.data()!;
+      if (booking.passengerUid !== payment.passengerUid || booking.paymentMethod === 'cash') {
+        throw new Error('Payment ownership or method mismatch.');
+      }
+      if (['cancelled', 'rejected', 'expired'].includes(String(booking.status))) {
+        throw new Error('Booking is no longer payable.');
+      }
+      transaction.update(paymentRef, {
+        status: 'paid',
+        providerPaymentId: String(payload.pf_payment_id || ''),
+        paidAt: new Date(),
+        updatedAt: new Date(),
+      });
+      transaction.update(bookingRef, {
+        paymentStatus: 'paid',
+        updatedAt: new Date(),
+      });
+    });
+    response.status(200).send('OK');
   },
 );

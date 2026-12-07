@@ -19,6 +19,7 @@ import {
   PaymentMethod,
   PlatformConfig,
   SeatBooking,
+  SeatReservation,
   TaxiRank,
   TaxiRoute,
   TaxiVehicle,
@@ -205,19 +206,17 @@ export async function requestTaxiSeat(params: {
         throw new Error('This taxi is currently offline or paused for new requests.');
       }
 
-      const existingDriverBookings = await tx.get(
-        query(collection(db, 'bookings'), where('driverUid', '==', taxi.driverUid))
+      const reservationQuery = await tx.get(
+        query(
+          collection(db, 'seatReservations'),
+          where('taxiId', '==', taxi.id),
+          where('status', '==', 'active')
+        )
       );
-      const alreadyReserved = existingDriverBookings.docs.reduce((total, item) => {
-        const existingBooking = item.data() as SeatBooking;
-        if (
-          existingBooking.taxiId === taxi.id &&
-          ['accepted', 'arrived'].includes(existingBooking.status)
-        ) {
-          return total + existingBooking.seatsRequested;
-        }
-        return total;
-      }, 0);
+      const alreadyReserved = reservationQuery.docs.reduce(
+        (total, item) => total + (item.data() as SeatReservation).seats,
+        0
+      );
       const availableForRequest = taxi.availableSeats - alreadyReserved;
       if (availableForRequest < seats) {
         throw new Error(
@@ -335,20 +334,17 @@ export async function driverRespondToBooking(
 
         // Count already accepted reservations and serialize competing acceptances
         // through the taxi document so two drivers/actions cannot over-allocate seats.
-        const assignedBookings = await tx.get(
-          query(collection(db, 'bookings'), where('driverUid', '==', currentUid))
+        const reservationQuery = await tx.get(
+          query(
+            collection(db, 'seatReservations'),
+            where('taxiId', '==', taxi.id),
+            where('status', '==', 'active')
+          )
         );
-        const reservedSeats = assignedBookings.docs.reduce((total, item) => {
-          const other = item.data() as SeatBooking;
-          if (
-            other.id !== booking.id &&
-            other.taxiId === taxi.id &&
-            ['accepted', 'arrived'].includes(other.status)
-          ) {
-            return total + other.seatsRequested;
-          }
-          return total;
-        }, 0);
+        const reservedSeats = reservationQuery.docs.reduce(
+          (total, item) => total + (item.data() as SeatReservation).seats,
+          0
+        );
         const availableForAcceptance = taxi.availableSeats - reservedSeats;
         if (availableForAcceptance < booking.seatsRequested) {
           throw new Error(
@@ -356,7 +352,17 @@ export async function driverRespondToBooking(
           );
         }
 
-        // Writing the taxi document creates a transaction conflict for concurrent accepts.
+        // The private booking contains passenger details and the boarding PIN.
+        // The separate reservation document contains only capacity metadata and is safe to list.
+        tx.set(doc(db, 'seatReservations', booking.id), {
+          id: booking.id,
+          taxiId: taxi.id,
+          driverUid: currentUid,
+          seats: booking.seatsRequested,
+          status: 'active',
+          createdAt: serverTimestamp(),
+        });
+        // The taxi write serializes simultaneous acceptance attempts.
         tx.update(taxiRef, { updatedAt: serverTimestamp() });
         tx.update(bookingRef, {
           status: 'accepted',
@@ -452,6 +458,15 @@ export async function confirmPassengerBoardingAndStartTrip(params: {
       const taxiSnap = await tx.get(taxiRef);
       if (!taxiSnap.exists()) throw new Error('Taxi not found.');
       const taxi = taxiSnap.data() as TaxiVehicle;
+      const reservationRef = doc(db, 'seatReservations', params.bookingId);
+      const reservationSnap = await tx.get(reservationRef);
+      if (reservationSnap.exists()) {
+        const reservation = reservationSnap.data() as SeatReservation;
+        if (reservation.taxiId !== taxi.id || reservation.driverUid !== getActiveAuth().currentUser?.uid) {
+          throw new Error('Seat reservation does not belong to this driver and vehicle.');
+        }
+        tx.delete(reservationRef);
+      }
 
       const newOccupied = taxi.occupiedSeats + booking.seatsRequested;
       if (newOccupied > taxi.capacity) {
@@ -611,12 +626,32 @@ export async function cancelBookingByPassenger(
   const path = `bookings/${booking.id}`;
   const fee = booking.status === 'arrived' ? config.cancellationFeeAfterArrivalZar : 0;
   try {
-    await updateDoc(doc(db, 'bookings', booking.id), {
-      status: 'cancelled',
-      cancellationFeeZar: fee,
-      cancelReason: clampStr(reason || 'Cancelled by passenger', 160),
-      updatedAt: serverTimestamp(),
+    await runTransaction(db, async (tx) => {
+      const bookingRef = doc(db, 'bookings', booking.id);
+      const bookingSnap = await tx.get(bookingRef);
+      if (!bookingSnap.exists()) throw new Error('Booking not found.');
+      const current = bookingSnap.data() as SeatBooking;
+      if (current.passengerUid !== getActiveAuth().currentUser?.uid) {
+        throw new Error('Only the passenger who made this booking can cancel it.');
+      }
+      if (!['requested', 'accepted', 'arrived'].includes(current.status)) {
+        throw new Error('This trip can no longer be cancelled from the passenger app.');
+      }
+
+      tx.update(bookingRef, {
+        status: 'cancelled',
+        cancellationFeeZar: fee,
+        cancelReason: clampStr(reason || 'Cancelled by passenger', 160),
+        updatedAt: serverTimestamp(),
+      });
+
+      if (['accepted', 'arrived'].includes(current.status)) {
+        const reservationRef = doc(db, 'seatReservations', booking.id);
+        const reservationSnap = await tx.get(reservationRef);
+        if (reservationSnap.exists()) tx.delete(reservationRef);
+      }
     });
+
     await createNotification({
       recipientUid: booking.driverUid,
       title: 'Seat Request Cancelled',
@@ -625,6 +660,9 @@ export async function cancelBookingByPassenger(
       bookingId: booking.id,
     });
   } catch (error) {
+    if (error instanceof Error && !error.message.includes('Missing or insufficient permissions')) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }

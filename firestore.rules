@@ -729,6 +729,24 @@ service cloud.firestore {
       allow delete: if isValidId(bookingId) && isAdmin();
     }
 
+    // Idempotency receipts for offline driver seat-count changes.
+    match /seatChangeEvents/{eventId} {
+      allow get: if isValidId(eventId) && isSignedIn() && (
+        isAdmin() || resource.data.driverUid == request.auth.uid
+      );
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(eventId)
+        && incoming().keys().hasOnly(['id','taxiId','driverUid','delta','createdAt'])
+        && incoming().id == eventId
+        && incoming().driverUid == request.auth.uid
+        && incoming().delta in [-1, 1]
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/taxis/$(incoming().taxiId))
+        && get(/databases/$(database)/documents/taxis/$(incoming().taxiId)).data.driverUid == request.auth.uid;
+      allow update, delete: if false;
+    }
+
     // 8. INCIDENTS & EMERGENCY SOS
     match /incidents/{incidentId} {
       allow get: if isValidId(incidentId) && isSignedIn() && (

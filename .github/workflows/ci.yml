@@ -26,7 +26,7 @@ jobs:
       - name: Install locked dependencies
         run: npm ci
       - name: Install and build Cloud Functions
-        run: npm --prefix functions install && npm --prefix functions run build
+        run: npm --prefix functions ci && npm --prefix functions run build
       - name: Type-check shared package
         run: npm run lint:shared
       - name: Type-check Passenger app

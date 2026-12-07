@@ -85,6 +85,7 @@ export interface TaxiVehicle {
   vehicleYear: number;
   capacity: number;
   occupiedSeats: number;
+  reservedSeats?: number;
   availableSeats: number;
   occupancyStatus: OccupancyStatus;
   isOnline: boolean;

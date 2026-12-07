@@ -188,9 +188,11 @@ export async function requestTaxiSeat(params: {
       if (!taxi.isOnline || !taxi.acceptingRequests) {
         throw new Error('This taxi is currently offline or paused for new requests.');
       }
-      if (taxi.availableSeats < seats) {
+      const reservedSeats = Math.max(0, taxi.reservedSeats ?? 0);
+      const bookableSeats = Math.max(0, taxi.capacity - taxi.occupiedSeats - reservedSeats);
+      if (bookableSeats < seats) {
         throw new Error(
-          `Only ${taxi.availableSeats} seat(s) left on ${taxi.registrationPlate}. Please reduce seats or pick another taxi.`
+          `Only ${bookableSeats} seat(s) left on ${taxi.registrationPlate}. Please reduce seats or pick another taxi.`
         );
       }
 
@@ -233,6 +235,13 @@ export async function requestTaxiSeat(params: {
         driverRating: 0,
       };
 
+      tx.update(taxiRef, {
+        reservedSeats: reservedSeats + seats,
+        lastSeatMutationBookingId: bookingId,
+        availableSeats: bookableSeats - seats,
+        acceptingRequests: taxi.isOnline && bookableSeats - seats > 0,
+        updatedAt: serverTimestamp(),
+      });
       tx.set(doc(db, 'bookings', bookingId), {
         ...bookingData,
         createdAt: serverTimestamp(),
@@ -300,18 +309,26 @@ export async function driverRespondToBooking(
         ) {
           throw new Error('This vehicle is no longer approved and available for requests.');
         }
-        if (taxi.availableSeats < booking.seatsRequested) {
-          throw new Error(
-            `Cannot accept: only ${taxi.availableSeats} seat(s) remaining on ${taxi.registrationPlate}.`
-          );
-        }
-
         tx.update(bookingRef, {
           status: 'accepted',
           cancelReason: '',
           updatedAt: serverTimestamp(),
         });
       } else {
+        const taxiRef = doc(db, 'taxis', booking.taxiId);
+        const taxiSnap = await tx.get(taxiRef);
+        if (taxiSnap.exists()) {
+          const taxi = taxiSnap.data() as TaxiVehicle;
+          const nextReserved = Math.max(0, (taxi.reservedSeats ?? 0) - booking.seatsRequested);
+          const nextAvailable = taxi.capacity - taxi.occupiedSeats - nextReserved;
+          tx.update(taxiRef, {
+            reservedSeats: nextReserved,
+            lastSeatMutationBookingId: bookingId,
+            availableSeats: nextAvailable,
+            acceptingRequests: taxi.isOnline && nextAvailable > 0,
+            updatedAt: serverTimestamp(),
+          });
+        }
         tx.update(bookingRef, {
           status: 'rejected',
           cancelReason: clampStr(rejectReason, 160),
@@ -393,6 +410,8 @@ export async function confirmPassengerBoardingAndStartTrip(params: {
       if (!taxiSnap.exists()) throw new Error('Taxi not found.');
       const taxi = taxiSnap.data() as TaxiVehicle;
 
+      const reservedSeats = Math.max(0, taxi.reservedSeats ?? 0);
+      if (reservedSeats < booking.seatsRequested) throw new Error('The seat reservation is missing. Please contact support.');
       const newOccupied = taxi.occupiedSeats + booking.seatsRequested;
       if (newOccupied > taxi.capacity) {
         throw new Error(
@@ -400,11 +419,14 @@ export async function confirmPassengerBoardingAndStartTrip(params: {
         );
       }
 
-      const newAvailable = taxi.capacity - newOccupied;
-      const newStatus = computeOccupancyStatus(newOccupied, taxi.capacity);
+      const nextReserved = reservedSeats - booking.seatsRequested;
+      const newAvailable = taxi.capacity - newOccupied - nextReserved;
+      const newStatus = computeOccupancyStatus(newOccupied + nextReserved, taxi.capacity);
 
       tx.update(taxiRef, {
         occupiedSeats: newOccupied,
+        reservedSeats: nextReserved,
+        lastSeatMutationBookingId: params.bookingId,
         availableSeats: newAvailable,
         occupancyStatus: newStatus,
         acceptingRequests: newAvailable > 0 ? taxi.acceptingRequests : false,
@@ -453,11 +475,14 @@ export async function completeTripAndReleaseSeat(bookingId: string): Promise<voi
       if (taxiSnap.exists()) {
         const taxi = taxiSnap.data() as TaxiVehicle;
         const newOccupied = Math.max(0, taxi.occupiedSeats - b.seatsRequested);
-        const newAvailable = taxi.capacity - newOccupied;
-        const newStatus = computeOccupancyStatus(newOccupied, taxi.capacity);
+        const reservedSeats = Math.max(0, taxi.reservedSeats ?? 0);
+        const newAvailable = taxi.capacity - newOccupied - reservedSeats;
+        const newStatus = computeOccupancyStatus(newOccupied + reservedSeats, taxi.capacity);
 
         tx.update(taxiRef, {
           occupiedSeats: newOccupied,
+          reservedSeats,
+          lastSeatMutationBookingId: bookingId,
           availableSeats: newAvailable,
           occupancyStatus: newStatus,
           acceptingRequests: taxi.isOnline && newAvailable > 0,
@@ -499,11 +524,32 @@ export async function cancelBookingByPassenger(
   const path = `bookings/${booking.id}`;
   const fee = booking.status === 'arrived' ? config.cancellationFeeAfterArrivalZar : 0;
   try {
-    await updateDoc(doc(db, 'bookings', booking.id), {
-      status: 'cancelled',
-      cancellationFeeZar: fee,
-      cancelReason: clampStr(reason || 'Cancelled by passenger', 160),
-      updatedAt: serverTimestamp(),
+    await runTransaction(db, async (tx) => {
+      const bookingRef = doc(db, 'bookings', booking.id);
+      const bookingSnap = await tx.get(bookingRef);
+      if (!bookingSnap.exists()) throw new Error('Booking not found.');
+      const current = bookingSnap.data() as SeatBooking;
+      if (!['requested', 'accepted', 'arrived'].includes(current.status)) throw new Error('This booking can no longer be cancelled.');
+      const taxiRef = doc(db, 'taxis', current.taxiId);
+      const taxiSnap = await tx.get(taxiRef);
+      if (taxiSnap.exists()) {
+        const taxi = taxiSnap.data() as TaxiVehicle;
+        const reservedSeats = Math.max(0, (taxi.reservedSeats ?? 0) - current.seatsRequested);
+        const availableSeats = taxi.capacity - taxi.occupiedSeats - reservedSeats;
+        tx.update(taxiRef, {
+          reservedSeats,
+          lastSeatMutationBookingId: current.id,
+          availableSeats,
+          acceptingRequests: taxi.isOnline && availableSeats > 0,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      tx.update(bookingRef, {
+        status: 'cancelled',
+        cancellationFeeZar: fee,
+        cancelReason: clampStr(reason || 'Cancelled by passenger', 160),
+        updatedAt: serverTimestamp(),
+      });
     });
     await createNotification({
       recipientUid: booking.driverUid,
@@ -711,6 +757,7 @@ export async function registerDriverVehicleAndDocs(params: {
       vehicleYear: Math.max(2000, Math.min(2030, Math.round(params.vehicleYear))),
       capacity: cap,
       occupiedSeats: 0,
+      reservedSeats: 0,
       availableSeats: cap,
       occupancyStatus: 'empty',
       isOnline: Boolean(params.isAdminAutoApprove),

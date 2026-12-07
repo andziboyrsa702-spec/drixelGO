@@ -27,8 +27,9 @@
         "backgroundColor": "#08101E"
       },
       "permissions": [
-        "ACCESS_COARSE_LOCATION",
-        "ACCESS_FINE_LOCATION"
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.RECORD_AUDIO"
       ],
       "config": {
         "googleMaps": {
@@ -56,6 +57,12 @@
           "photosPermission": "Allow DrixGO Driver to upload real photos of your registered vehicle."
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "2bbe4096-5568-482f-b0d2-f720d510c8d5"
+      }
+    },
+    "owner": "andzani"
   }
 }

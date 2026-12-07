@@ -680,23 +680,7 @@ export function DispatchScreen({
                   </Pressable>
                 </View>
 
-                <Pressable
-                  disabled={busyId !== null}
-                  onPress={() =>
-                    void runAction(
-                      `man_${trip.id}`,
-                      () =>
-                        confirmPassengerBoardingAndStartTrip({
-                          bookingId: trip.id,
-                          method: 'driver_confirmed',
-                        }),
-                      `${trip.passengerName} confirmed onboard!`
-                    )
-                  }
-                  style={styles.quickBoardBtn}
-                >
-                  <Text style={styles.quickBoardText}>Confirm Boarding (No PIN)</Text>
-                </Pressable>
+
               </View>
             )}
 

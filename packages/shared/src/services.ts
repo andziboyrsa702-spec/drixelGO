@@ -365,6 +365,9 @@ export async function confirmPassengerBoardingAndStartTrip(params: {
 }): Promise<void> {
   const path = `bookings/${params.bookingId}`;
   try {
+    if (params.method !== 'pin_verified') {
+      throw new Error('A valid passenger boarding PIN is required to start this trip.');
+    }
     const result = await runTransaction(db, async (tx) => {
       const bookingRef = doc(db, 'bookings', params.bookingId);
       const bookingSnap = await tx.get(bookingRef);

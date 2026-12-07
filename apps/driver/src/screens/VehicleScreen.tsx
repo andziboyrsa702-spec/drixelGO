@@ -116,7 +116,7 @@ export function VehicleScreen() {
         operatingPermitRef: permitRef.trim(),
         associationName: association.trim(),
         licenceExpiry: expiry.trim(),
-        isAdminAutoApprove: isAdmin,
+        isAdminAutoApprove: false,
       });
       setPendingPhotoTaxiId(taxiId);
       await uploadVehiclePhotoAndAttach({
@@ -132,9 +132,7 @@ export function VehicleScreen() {
       setPermitRef('');
       setMsg({
         type: 'ok',
-        text: isAdmin
-          ? 'Vehicle registered and approved. Go online from the Dispatch tab!'
-          : 'Vehicle & documents submitted! Once approved in DrixGO Control, go online on the live map.',
+        text: 'Vehicle, photo and documents submitted. DrixGO Control must approve the vehicle before it can go online.',
       });
     } catch (err) {
       const raw = err instanceof Error ? err.message : 'Registration failed.';

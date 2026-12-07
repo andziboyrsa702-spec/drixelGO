@@ -365,7 +365,6 @@ export function PassengerProvider({ children }: { children: React.ReactNode }) {
       refreshNearbyHubs,
       taxis,
       bookings,
-      seatReservations,
       notifications,
       platformConfig,
       dataLoading,

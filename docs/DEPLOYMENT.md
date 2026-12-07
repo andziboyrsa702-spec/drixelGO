@@ -8,11 +8,13 @@ The Firebase deployment target is the project configured in `.firebaserc`. This 
 2. Enable Firebase Storage and Cloud Functions. Cloud Functions deployment requires a billing-enabled Firebase project.
 3. Create a deployment service account with the minimum Firebase/Google Cloud deployment roles and add its JSON key as the GitHub Actions secret `FIREBASE_SERVICE_ACCOUNT`. Never commit the JSON key.
 4. Configure the Firebase Functions parameter `DRIXGO_PUBLIC_URL` to the actual Control/Passenger web return domain.
-5. Configure PayFast merchant secrets in Firebase Functions Secret Manager:
-   - `PAYFAST_MERCHANT_ID`
-   - `PAYFAST_MERCHANT_KEY`
-   - `PAYFAST_PASSPHRASE`
-   Set `PAYFAST_MODE` to `sandbox` until an authorized business account holder has completed sandbox verification and approves a live switch. Do not place these values in source code, app configuration, or GitHub commits.
+5. Configure PayFast merchant secrets in Firebase Functions Secret Manager. An authorized business account holder must provide the merchant credentials:
+   ```bash
+   firebase functions:secrets:set PAYFAST_MERCHANT_ID
+   firebase functions:secrets:set PAYFAST_MERCHANT_KEY
+   firebase functions:secrets:set PAYFAST_PASSPHRASE
+   ```
+   Set `PAYFAST_MODE=sandbox` and `DRIXGO_PUBLIC_URL` in the project-specific Functions environment file (for example `functions/.env.gen-lang-client-0730244793`). Keep this file out of Git. The live mode must not be enabled until sandbox ITN verification has passed and the authorized business account holder approves it. Do not place merchant values in source code, app configuration, or GitHub commits.
 6. Run `eas init` separately inside `apps/driver` and `apps/passenger` to attach each app to its EAS project. Add the resulting EAS project ID to each app's `expo.extra.eas.projectId`. Configure Android FCM v1 credentials and Apple APNs credentials in EAS for the corresponding app. A real development/production build is required; Expo Go is not a substitute for testing remote notifications.
 7. Add valid Google Maps API keys to both app configurations before shipping map builds.
 
@@ -28,6 +30,11 @@ npm --prefix functions install
 npm --prefix functions run build
 npx firebase-tools deploy --project gen-lang-client-0730244793 --only firestore:rules,storage,functions,hosting
 ```
+
+## One-time operational migrations
+
+- After the new seat-counter code and Firestore rules are deployed, have drivers finish or cancel existing trips, then use **Control → Fleet → Recalculate seat holds** during a maintenance window. The action temporarily pauses new requests while it rebuilds each taxi's reserved-seat count from active bookings. Resolve any over-capacity taxi before reopening it.
+- Promote existing registered accounts to the **operator** role in Control, then assign each vehicle to its operator in the fleet table. Operators sign in through the Driver app to see their assigned fleet overview.
 
 ## Production verification still required
 

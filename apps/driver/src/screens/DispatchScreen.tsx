@@ -10,6 +10,7 @@ import {
   Text,
   TextInput,
   View,
+  Vibration,
 } from 'react-native';
 import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
@@ -68,6 +69,7 @@ export function DispatchScreen({
   const [roadRoute, setRoadRoute] = useState<RoadRouteResult | null>(null);
   const [recenterKey, setRecenterKey] = useState(0);
   const lastPushRef = useRef<number>(0);
+  const alertedRequestIdsRef = useRef<Set<string>>(new Set());
 
   const activeTaxi = useMemo(
     () => myTaxis.find((t) => t.id === selectedTaxiId) ?? myTaxis[0] ?? null,
@@ -144,6 +146,16 @@ export function DispatchScreen({
     () => taxiBookings.filter((b) => b.status === 'requested'),
     [taxiBookings]
   );
+
+  // Foreground alert only: OS-level background/locked-screen delivery needs a configured push service.
+  useEffect(() => {
+    const nextIds = new Set(incomingRequests.map((request) => request.id));
+    const hasNewRequest = incomingRequests.some((request) => !alertedRequestIdsRef.current.has(request.id));
+    if (hasNewRequest) {
+      Vibration.vibrate([0, 350, 180, 350]);
+    }
+    alertedRequestIdsRef.current = nextIds;
+  }, [incomingRequests]);
 
   const activeTrips = useMemo(
     () =>
@@ -662,23 +674,9 @@ export function DispatchScreen({
                   </Pressable>
                 </View>
 
-                <Pressable
-                  disabled={busyId !== null}
-                  onPress={() =>
-                    void runAction(
-                      `man_${trip.id}`,
-                      () =>
-                        confirmPassengerBoardingAndStartTrip({
-                          bookingId: trip.id,
-                          method: 'driver_confirmed',
-                        }),
-                      `${trip.passengerName} confirmed onboard!`
-                    )
-                  }
-                  style={styles.quickBoardBtn}
-                >
-                  <Text style={styles.quickBoardText}>Confirm Boarding (No PIN)</Text>
-                </Pressable>
+                <Text style={styles.pinHint}>
+                  For passenger safety, boarding can only be confirmed with the passenger's valid 4-digit PIN.
+                </Text>
               </View>
             )}
 
@@ -977,6 +975,7 @@ const styles = StyleSheet.create({
   darkBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
   boardBox: { gap: 8, paddingTop: 4 },
   pinRow: { flexDirection: 'row', gap: 8 },
+  pinHint: { fontSize: 11, color: '#6B7280', lineHeight: 16, marginTop: 8 },
   pinInput: {
     width: 110,
     height: 44,

@@ -19,7 +19,6 @@ import {
   PaymentMethod,
   PlatformConfig,
   SeatBooking,
-  SeatReservation,
   TaxiRank,
   TaxiRoute,
   TaxiVehicle,
@@ -206,17 +205,7 @@ export async function requestTaxiSeat(params: {
         throw new Error('This taxi is currently offline or paused for new requests.');
       }
 
-      const reservationQuery = await tx.get(
-        query(
-          collection(db, 'seatReservations'),
-          where('taxiId', '==', taxi.id),
-          where('status', '==', 'active')
-        )
-      );
-      const alreadyReserved = reservationQuery.docs.reduce(
-        (total, item) => total + (item.data() as SeatReservation).seats,
-        0
-      );
+      const alreadyReserved = Math.max(0, taxi.reservedSeats ?? 0);
       const availableForRequest = taxi.availableSeats - alreadyReserved;
       if (availableForRequest < seats) {
         throw new Error(
@@ -334,17 +323,7 @@ export async function driverRespondToBooking(
 
         // Count already accepted reservations and serialize competing acceptances
         // through the taxi document so two drivers/actions cannot over-allocate seats.
-        const reservationQuery = await tx.get(
-          query(
-            collection(db, 'seatReservations'),
-            where('taxiId', '==', taxi.id),
-            where('status', '==', 'active')
-          )
-        );
-        const reservedSeats = reservationQuery.docs.reduce(
-          (total, item) => total + (item.data() as SeatReservation).seats,
-          0
-        );
+        const reservedSeats = Math.max(0, taxi.reservedSeats ?? 0);
         const availableForAcceptance = taxi.availableSeats - reservedSeats;
         if (availableForAcceptance < booking.seatsRequested) {
           throw new Error(
@@ -352,18 +331,13 @@ export async function driverRespondToBooking(
           );
         }
 
-        // The private booking contains passenger details and the boarding PIN.
-        // The separate reservation document contains only capacity metadata and is safe to list.
-        tx.set(doc(db, 'seatReservations', booking.id), {
-          id: booking.id,
-          taxiId: taxi.id,
-          driverUid: currentUid,
-          seats: booking.seatsRequested,
-          status: 'active',
-          createdAt: serverTimestamp(),
+        // Reserve the seats on the taxi record in the same transaction as acceptance.
+        // This serializes simultaneous accepts and keeps the aggregate available to passengers.
+        tx.update(taxiRef, {
+          reservedSeats: reservedSeats + booking.seatsRequested,
+          lastReservationBookingId: booking.id,
+          updatedAt: serverTimestamp(),
         });
-        // The taxi write serializes simultaneous acceptance attempts.
-        tx.update(taxiRef, { updatedAt: serverTimestamp() });
         tx.update(bookingRef, {
           status: 'accepted',
           cancelReason: '',
@@ -458,16 +432,11 @@ export async function confirmPassengerBoardingAndStartTrip(params: {
       const taxiSnap = await tx.get(taxiRef);
       if (!taxiSnap.exists()) throw new Error('Taxi not found.');
       const taxi = taxiSnap.data() as TaxiVehicle;
-      const reservationRef = doc(db, 'seatReservations', params.bookingId);
-      const reservationSnap = await tx.get(reservationRef);
-      if (reservationSnap.exists()) {
-        const reservation = reservationSnap.data() as SeatReservation;
-        if (reservation.taxiId !== taxi.id || reservation.driverUid !== getActiveAuth().currentUser?.uid) {
-          throw new Error('Seat reservation does not belong to this driver and vehicle.');
-        }
-        tx.delete(reservationRef);
+      const reservedSeats = Math.max(0, taxi.reservedSeats ?? 0);
+      if (reservedSeats > 0 && reservedSeats < booking.seatsRequested) {
+        throw new Error('Reserved seat count is inconsistent. Contact DrixGO support.');
       }
-
+      const newReservedSeats = Math.max(0, reservedSeats - booking.seatsRequested);
       const newOccupied = taxi.occupiedSeats + booking.seatsRequested;
       if (newOccupied > taxi.capacity) {
         throw new Error(
@@ -481,6 +450,8 @@ export async function confirmPassengerBoardingAndStartTrip(params: {
       tx.update(taxiRef, {
         occupiedSeats: newOccupied,
         availableSeats: newAvailable,
+        reservedSeats: newReservedSeats,
+        lastReservationBookingId: booking.id,
         occupancyStatus: newStatus,
         acceptingRequests: newAvailable > 0 ? taxi.acceptingRequests : false,
         updatedAt: serverTimestamp(),
@@ -638,12 +609,12 @@ export async function cancelBookingByPassenger(
         throw new Error('This trip can no longer be cancelled from the passenger app.');
       }
 
-      let reservationRef: ReturnType<typeof doc> | null = null;
-      let reservationSnapExists = false;
+      let taxiRef: ReturnType<typeof doc> | null = null;
+      let taxiForReservation: TaxiVehicle | null = null;
       if (['accepted', 'arrived'].includes(current.status)) {
-        reservationRef = doc(db, 'seatReservations', booking.id);
-        const reservationSnap = await tx.get(reservationRef);
-        reservationSnapExists = reservationSnap.exists();
+        taxiRef = doc(db, 'taxis', current.taxiId);
+        const taxiSnap = await tx.get(taxiRef);
+        if (taxiSnap.exists()) taxiForReservation = taxiSnap.data() as TaxiVehicle;
       }
 
       tx.update(bookingRef, {
@@ -652,7 +623,16 @@ export async function cancelBookingByPassenger(
         cancelReason: clampStr(reason || 'Cancelled by passenger', 160),
         updatedAt: serverTimestamp(),
       });
-      if (reservationRef && reservationSnapExists) tx.delete(reservationRef);
+      if (taxiRef && taxiForReservation) {
+        const reservedSeats = Math.max(0, taxiForReservation.reservedSeats ?? 0);
+        if (reservedSeats >= current.seatsRequested) {
+          tx.update(taxiRef, {
+            reservedSeats: reservedSeats - current.seatsRequested,
+            lastReservationBookingId: booking.id,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
     });
 
     await createNotification({
@@ -728,17 +708,7 @@ export async function updateTaxiOccupancyAtomic(
         throw new Error(`Occupied seats must be between 0 and ${nextCapacity}.`);
       }
 
-      const activeReservations = await tx.get(
-        query(
-          collection(db, 'seatReservations'),
-          where('taxiId', '==', taxiId),
-          where('status', '==', 'active')
-        )
-      );
-      const reservedSeats = activeReservations.docs.reduce(
-        (total, item) => total + (item.data() as SeatReservation).seats,
-        0
-      );
+      const reservedSeats = Math.max(0, current.reservedSeats ?? 0);
       if (nextOccupied + reservedSeats > nextCapacity) {
         throw new Error(
           `Capacity cannot be reduced below occupied plus reserved seats (${nextOccupied + reservedSeats}).`
@@ -860,6 +830,7 @@ export async function registerDriverVehicleAndDocs(params: {
       capacity: cap,
       occupiedSeats: 0,
       availableSeats: cap,
+      reservedSeats: 0,
       occupancyStatus: 'empty',
       isOnline: Boolean(params.isAdminAutoApprove),
       acceptingRequests: Boolean(params.isAdminAutoApprove),

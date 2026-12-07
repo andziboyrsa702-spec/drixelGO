@@ -156,7 +156,7 @@ export const confirmPassengerBoarding = onCall(
     if (!uid) throw new HttpsError('unauthenticated', 'Sign in as the assigned driver.');
 
     const bookingId = safeText(request.data?.bookingId, 128);
-    const enteredPin = safeText(request.data?.enteredPin, 4);
+    const enteredPin = typeof request.data?.enteredPin === 'string' ? request.data.enteredPin.trim() : '';
     if (!/^[a-zA-Z0-9_-]{1,128}$/.test(bookingId) || !/^\\d{4}$/.test(enteredPin)) {
       throw new HttpsError('invalid-argument', 'A booking ID and 4-digit boarding PIN are required.');
     }

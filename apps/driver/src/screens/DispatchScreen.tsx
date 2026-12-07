@@ -72,6 +72,7 @@ export function DispatchScreen({
   const [destSearching, setDestSearching] = useState(false);
   const [headingTarget, setHeadingTarget] = useState<{ lat: number; lng: number; label: string } | null>(null);
   const [roadRoute, setRoadRoute] = useState<RoadRouteResult | null>(null);
+  const [requestSheetId,setRequestSheetId]=useState<string|null>(null);
   const [recenterKey, setRecenterKey] = useState(0);
   const lastPushRef = useRef<number>(0);
 
@@ -167,6 +168,9 @@ export function DispatchScreen({
     Vibration.vibrate([0, 500, 250, 500], true);
     return () => Vibration.cancel();
   }, [incomingRequestKey]);
+
+  useEffect(()=>{if(incomingRequests.length>0&&!requestSheetId)setRequestSheetId(incomingRequests[0].id);},[incomingRequestKey,requestSheetId]);
+  const requestInSheet=incomingRequests.find(request=>request.id===requestSheetId)??null;
 
   const activeTrips = useMemo(
     () =>
@@ -823,6 +827,25 @@ export function DispatchScreen({
         </View>
       </Modal>
     </ScrollView>
+      <Modal visible={Boolean(requestInSheet)} transparent animationType="slide" onRequestClose={()=>setRequestSheetId(null)}>
+        <View style={styles.sheetBackdrop}>
+          <Pressable style={styles.sheetDismiss} onPress={()=>setRequestSheetId(null)}/>
+          {requestInSheet&&<View style={styles.requestSheet}>
+            <View style={styles.sheetHandle}/>
+            <Text style={styles.sheetEyebrow}>NEW SEAT REQUEST</Text>
+            <Text style={styles.sheetPassenger}>{requestInSheet.passengerName}</Text>
+            <Text style={styles.sheetFare}>{requestInSheet.seatsRequested} seat(s) · {formatZar(requestInSheet.fareZar)}</Text>
+            <Text style={styles.reqAddr}>Pickup: {requestInSheet.pickupAddress}</Text>
+            <Text style={styles.reqAddr}>Drop-off: {requestInSheet.destinationAddress}</Text>
+            <Text style={styles.sheetPayment}>Payment: {requestInSheet.paymentMethod==='cash'?'Cash':'In-app'}</Text>
+            <View style={styles.reqBtns}>
+              <Pressable style={styles.acceptBtn} disabled={busyId!==null} onPress={()=>{const req=requestInSheet;setRequestSheetId(null);void runAction('sheet_accept_'+req.id,()=>driverRespondToBooking(req.id,true),'Booking accepted.');}}><Text style={styles.acceptBtnText}>Accept request</Text></Pressable>
+              <Pressable style={styles.declineBtn} disabled={busyId!==null} onPress={()=>{const req=requestInSheet;setRequestSheetId(null);void runAction('sheet_decline_'+req.id,()=>driverRespondToBooking(req.id,false),'Request declined.');}}><Text style={styles.declineBtnText}>Decline</Text></Pressable>
+            </View>
+            <Pressable onPress={()=>setRequestSheetId(null)} style={styles.sheetLater}><Text style={styles.sheetLaterText}>Review later</Text></Pressable>
+          </View>}
+        </View>
+      </Modal>
   );
 }
 
@@ -1069,6 +1092,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   completeBtnText: { fontSize: 14, fontWeight: '700', color: '#FFFFFF' },
+  sheetBackdrop:{flex:1,justifyContent:'flex-end',backgroundColor:'rgba(0,0,0,0.38)'},sheetDismiss:{flex:1},requestSheet:{backgroundColor:'#fff',borderTopLeftRadius:22,borderTopRightRadius:22,padding:20,paddingBottom:30,gap:10},sheetHandle:{alignSelf:'center',width:42,height:5,borderRadius:9,backgroundColor:'#D6D3D1',marginBottom:8},sheetEyebrow:{fontSize:11,fontWeight:'700',letterSpacing:1,color:'#E8590C'},sheetPassenger:{fontSize:22,fontWeight:'600',color:'#1A1A1A'},sheetFare:{fontSize:16,fontWeight:'600',color:'#1F7A3A'},sheetPayment:{fontSize:13,color:'#6B6B6B'},sheetLater:{minHeight:42,alignItems:'center',justifyContent:'center'},sheetLaterText:{fontSize:13,color:'#6B6B6B',fontWeight:'600'},
   searchModal: { flex: 1, backgroundColor: '#FFFFFF', paddingTop: 48 },
   searchTop: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingBottom: 12, gap: 12 },
   searchTitle: { fontSize: 18, fontWeight: '800', color: '#111827' },

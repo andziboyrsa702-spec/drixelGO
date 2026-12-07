@@ -39,6 +39,8 @@ export function VehicleScreen() {
   const [pendingPhotoTaxiId, setPendingPhotoTaxiId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [kycStep, setKycStep] = useState(0);
+  const licenceCodes = ['A1','A','B','C1','C','EB','EC1','EC'];
 
   if (!firebaseUser) {
     return (
@@ -74,15 +76,15 @@ export function VehicleScreen() {
       setMsg({ type: 'err', text: 'Choose a clear photo of the actual vehicle before submitting for verification.' });
       return;
     }
-    if (plate.trim().length < 4 || model.trim().length < 3) {
+    if (plate.trim().length < 4 || !/^[A-Z0-9 -]{4,12}$/i.test(plate.trim()) || model.trim().length < 3) {
       setMsg({ type: 'err', text: 'Enter your vehicle registration plate and model.' });
       return;
     }
     if (
-      licenceCode.trim().length < 2 ||
+      !licenceCodes.includes(licenceCode.trim().toUpperCase()) ||
       pdpNumber.trim().length < 2 ||
       permitRef.trim().length < 2 ||
-      expiry.trim().length < 4
+      !/^\\d{4}-\\d{2}-\\d{2}$/.test(expiry.trim()) || Number.isNaN(Date.parse(expiry.trim())) || new Date(expiry.trim()).getTime() < Date.now()
     ) {
       setMsg({
         type: 'err',
@@ -151,6 +153,7 @@ export function VehicleScreen() {
 
   return (
     <ScrollView style={styles.root} contentContainerStyle={styles.content}>
+      <View style={styles.card}><Text style={styles.sectionTitle}>Vehicle & KYC setup</Text><Text style={styles.helper}>Step {kycStep+1} of 4 · Your progress stays on this screen while you complete the submission.</Text><View style={styles.progressTrack}><View style={[styles.progressFill,{width:`${(kycStep+1)*25}%`} as any]}/></View><Text style={styles.stepHeading}>{['Vehicle details','Vehicle photo','Documents','Review and submit'][kycStep]}</Text></View>
       {myTaxis.length > 0 && (
         <View style={styles.card}>
           <Text style={styles.sectionTitle}>My Registered Vehicles ({myTaxis.length})</Text>
@@ -201,6 +204,7 @@ export function VehicleScreen() {
           GPS location.
         </Text>
 
+        {kycStep === 0 && <>
         <Text style={styles.label}>Registration Plate</Text>
         <TextInput
           style={styles.input}
@@ -248,6 +252,9 @@ export function VehicleScreen() {
           </View>
         </View>
 
+
+        </>}
+        {kycStep === 1 && <>
         <Text style={styles.label}>Actual Vehicle Photo (required)</Text>
         {vehiclePhotoUri ? (
           <Image source={{ uri: vehiclePhotoUri }} style={{ width: '100%', height: 170, borderRadius: 12, marginBottom: 8 }} resizeMode="cover" />
@@ -260,6 +267,9 @@ export function VehicleScreen() {
           <Text style={styles.primaryBtnText}>{vehiclePhotoUri ? 'Choose a different photo' : 'Choose vehicle photo'}</Text>
         </Pressable>
 
+
+        </>}
+        {kycStep === 2 && <>
         <Text style={styles.label}>Driver Licence Code</Text>
         <TextInput
           style={styles.input}
@@ -300,6 +310,9 @@ export function VehicleScreen() {
           placeholder="2028-12-31"
         />
 
+
+        </>}
+        {kycStep === 3 && <View style={styles.reviewBox}><Text style={styles.reviewTitle}>Check your details</Text><Text style={styles.reviewLine}>Vehicle: {plate.trim()} · {model.trim()}</Text><Text style={styles.reviewLine}>Capacity: {capacity} seats · Fare: R{baseFare} per seat</Text><Text style={styles.reviewLine}>Photo: {vehiclePhotoUri ? 'Selected' : 'Missing'}</Text><Text style={styles.reviewLine}>Licence: {licenceCode} · PrDP: {pdpNumber.trim()}</Text><Text style={styles.reviewLine}>Permit: {permitRef.trim()} · Expiry: {expiry.trim()}</Text><Text style={styles.helper}>After submission, Control reviews the vehicle and documents. You cannot go online until approval.</Text></View>}
         {msg && (
           <Text
             style={[
@@ -314,13 +327,15 @@ export function VehicleScreen() {
           </Text>
         )}
 
-        <Pressable disabled={busy} onPress={handleRegister} style={styles.submitBtn}>
-          {busy ? (
-            <ActivityIndicator color="#FFFFFF" />
-          ) : (
-            <Text style={styles.submitText}>Submit Vehicle & Documents</Text>
-          )}
-        </Pressable>
+        <View style={styles.wizardActions}>
+          {kycStep>0&&<Pressable onPress={()=>setKycStep(v=>Math.max(0,v-1))} style={styles.backBtn}><Text style={styles.backText}>Back</Text></Pressable>}
+          {kycStep<3?<Pressable onPress={()=>{
+            if(kycStep===0&&(plate.trim().length<4||model.trim().length<3||Number(capacity)<4||Number(capacity)>30||Number(baseFare)<=0)){setMsg({type:'err',text:'Check the plate, model, seat capacity (4–30) and fare before continuing.'});return;}
+            if(kycStep===1&&!vehiclePhotoUri){setMsg({type:'err',text:'Add a clear vehicle photo before continuing.'});return;}
+            if(kycStep===2&&(!licenceCodes.includes(licenceCode.toUpperCase())||!pdpNumber.trim()||!permitRef.trim()||!/^\\d{4}-\\d{2}-\\d{2}$/.test(expiry.trim()))){setMsg({type:'err',text:'Complete the licence code, PrDP, permit and YYYY-MM-DD expiry date.'});return;}
+            setMsg(null);setKycStep(v=>Math.min(3,v+1));
+          }} style={styles.submitBtn}><Text style={styles.submitText}>Continue</Text></Pressable>:<Pressable disabled={busy} onPress={()=>void handleRegister()} style={styles.submitBtn}>{busy?<ActivityIndicator color="#fff"/>:<Text style={styles.submitText}>Submit for review</Text>}</Pressable>}
+        </View>
       </View>
     </ScrollView>
   );
@@ -378,4 +393,18 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   submitText: { fontSize: 14, fontWeight: '700', color: '#FFFFFF' },
+  progressTrack:{height:6,backgroundColor:COLORS.slate200,borderRadius:99,overflow:'hidden'},
+  progressFill:{height:6,backgroundColor:COLORS.accent,borderRadius:99},
+  stepHeading:{fontSize:17,fontWeight:'600',color:COLORS.navy900},
+  wizardActions:{flexDirection:'row',gap:10},
+  backBtn:{minHeight:48,minWidth:88,borderRadius:12,borderWidth:1,borderColor:COLORS.slate300,alignItems:'center',justifyContent:'center'},
+  backText:{color:COLORS.navy900,fontWeight:'600'},
+  codeChoices:{flexDirection:'row',flexWrap:'wrap',gap:8},
+  codeChoice:{minWidth:48,minHeight:44,paddingHorizontal:12,borderRadius:10,borderWidth:1,borderColor:COLORS.slate300,alignItems:'center',justifyContent:'center'},
+  codeChoiceActive:{backgroundColor:COLORS.navy900,borderColor:COLORS.navy900},
+  codeChoiceText:{color:COLORS.navy900,fontWeight:'600'},
+  codeChoiceTextActive:{color:'#fff'},
+  reviewBox:{padding:14,borderRadius:12,backgroundColor:COLORS.slate100,gap:8},
+  reviewTitle:{fontSize:16,fontWeight:'600',color:COLORS.navy900},
+  reviewLine:{fontSize:13,color:COLORS.slate700},
 });

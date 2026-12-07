@@ -19,7 +19,7 @@ Notifications.setNotificationHandler({
  */
 export async function registerDrixgoPushToken(uid: string): Promise<string | null> {
   if (Platform.OS === 'android') {
-    await Notifications.setNotificationChannelAsync('ride-updates, {
+    await Notifications.setNotificationChannelAsync('ride-updates', {
       name: 'Ride updates',
       importance: Notifications.AndroidImportance.MAX,
       vibrationPattern: [0, 250, 250, 250],

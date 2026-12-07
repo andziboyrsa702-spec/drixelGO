@@ -342,7 +342,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   sectionTitle: { fontSize: 15, fontWeight: '800', color: COLORS.navy900 },
-  helper: { fontSize: 12, color: COLORS.slate1000, lineHeight: 17 },
+  helper: { fontSize: 12, color: COLORS.slate100, lineHeight: 17 },
   vehRow: {
     flexDirection: 'row',
     alignItems: 'center',

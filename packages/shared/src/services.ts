@@ -910,7 +910,7 @@ export async function registerDriverVehicleAndDocs(params: {
       registrationPlate: clampStr(params.registrationPlate.toUpperCase(), 20),
       vehicleModel: clampStr(params.vehicleModel, 80),
       vehiclePhotoUrl: '',
-      vehicleYear: Math.max(2000, Math.min(2030, Math.round(params.vehicleYear))),
+      vehicleYear: Math.max(1980, Math.min(new Date().getFullYear(), Math.round(params.vehicleYear))),
       capacity: cap,
       occupiedSeats: 0,
       reservedSeats: 0,

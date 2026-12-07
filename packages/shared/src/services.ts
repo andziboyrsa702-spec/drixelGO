@@ -841,6 +841,7 @@ export async function updateTaxiLocationAndRoute(
 export async function registerDriverVehicleAndDocs(params: {
   driverUid: string;
   driverName: string;
+  driverAge: number;
   registrationPlate: string;
   vehicleModel: string;
   vehicleYear: number;
@@ -858,6 +859,9 @@ export async function registerDriverVehicleAndDocs(params: {
   licenceExpiry: string;
   isAdminAutoApprove?: boolean;
 }): Promise<string> {
+  if (!Number.isInteger(params.driverAge) || params.driverAge < 18 || params.driverAge > 100) {
+    throw new Error('Drivers must be at least 18 years old. Enter the age that will be checked against your identity documents.');
+  }
   const taxiId = sanitizeId('taxi');
   // Use the taxi ID as the KYC document ID so Firestore rules can verify
   // the exact vehicle's approval without an unsafe client-side query.
@@ -923,6 +927,7 @@ export async function registerDriverVehicleAndDocs(params: {
       id: docId,
       driverUid: params.driverUid,
       taxiId,
+      driverAge: params.driverAge,
       licenceCode: clampStr(params.licenceCode, 40),
       pdpNumber: clampStr(params.pdpNumber, 40),
       operatingPermitRef: clampStr(params.operatingPermitRef, 60),

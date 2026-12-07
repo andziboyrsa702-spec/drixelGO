@@ -287,8 +287,20 @@ export async function driverRespondToBooking(
 
       if (accept) {
         if (Date.now() > booking.expiresAtMs) {
-          // Commit the expiry transition. Throwing inside a Firestore transaction
-          // aborts all writes, which previously left timed-out requests pending.
+          const taxiRef = doc(db, 'taxis', booking.taxiId);
+          const taxiSnap = await tx.get(taxiRef);
+          if (taxiSnap.exists()) {
+            const taxi = taxiSnap.data() as TaxiVehicle;
+            const reservedSeats = Math.max(0, (taxi.reservedSeats ?? 0) - booking.seatsRequested);
+            const availableSeats = taxi.capacity - taxi.occupiedSeats - reservedSeats;
+            tx.update(taxiRef, {
+              reservedSeats,
+              lastSeatMutationBookingId: bookingId,
+              availableSeats,
+              acceptingRequests: taxi.isOnline && availableSeats > 0,
+              updatedAt: serverTimestamp(),
+            });
+          }
           tx.update(bookingRef, {
             status: 'expired',
             cancelReason: 'Request timed out',
@@ -565,11 +577,32 @@ export async function cancelBookingByPassenger(
 
 export async function expirePendingBooking(bookingId: string): Promise<void> {
   try {
-    await updateDoc(doc(db, 'bookings', bookingId), {
-      status: 'expired',
-      cancellationFeeZar: 0,
-      cancelReason: 'No driver accepted within the response window',
-      updatedAt: serverTimestamp(),
+    await runTransaction(db, async (tx) => {
+      const bookingRef = doc(db, 'bookings', bookingId);
+      const bookingSnap = await tx.get(bookingRef);
+      if (!bookingSnap.exists()) return;
+      const booking = bookingSnap.data() as SeatBooking;
+      if (booking.status !== 'requested') return;
+      const taxiRef = doc(db, 'taxis', booking.taxiId);
+      const taxiSnap = await tx.get(taxiRef);
+      if (taxiSnap.exists()) {
+        const taxi = taxiSnap.data() as TaxiVehicle;
+        const reservedSeats = Math.max(0, (taxi.reservedSeats ?? 0) - booking.seatsRequested);
+        const availableSeats = taxi.capacity - taxi.occupiedSeats - reservedSeats;
+        tx.update(taxiRef, {
+          reservedSeats,
+          lastSeatMutationBookingId: bookingId,
+          availableSeats,
+          acceptingRequests: taxi.isOnline && availableSeats > 0,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      tx.update(bookingRef, {
+        status: 'expired',
+        cancellationFeeZar: 0,
+        cancelReason: 'No driver accepted within the response window',
+        updatedAt: serverTimestamp(),
+      });
     });
   } catch (error) {
     console.warn('Expire transition skipped:', error);

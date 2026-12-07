@@ -525,7 +525,7 @@ service cloud.firestore {
             && existsAfter(/databases/$(database)/documents/bookings/$(incoming().lastSeatMutationBookingId))
             && getAfter(/databases/$(database)/documents/bookings/$(incoming().lastSeatMutationBookingId)).data.passengerUid == request.auth.uid
             && getAfter(/databases/$(database)/documents/bookings/$(incoming().lastSeatMutationBookingId)).data.taxiId == taxiId
-            && getAfter(/databases/$(database)/documents/bookings/$(incoming().lastSeatMutationBookingId)).data.status == 'cancelled'
+            && getAfter(/databases/$(database)/documents/bookings/$(incoming().lastSeatMutationBookingId)).data.status in ['cancelled', 'expired']
             && incoming().reservedSeats == taxiReservedSeats(existing()) - getAfter(/databases/$(database)/documents/bookings/$(incoming().lastSeatMutationBookingId)).data.seatsRequested
             && incoming().availableSeats == incoming().capacity - incoming().occupiedSeats - incoming().reservedSeats
           )

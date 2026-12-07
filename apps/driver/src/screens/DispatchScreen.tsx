@@ -268,7 +268,7 @@ export function DispatchScreen({
   },[]);
   const runSeatChange=async(kind:'plus'|'minus',fn:()=>Promise<void>)=>{
     try{await fn();setFeedback({type:'ok',msg:kind==='plus'?'+1 passenger boarded.':'-1 passenger exited.'});}
-    catch(error){const message=error instanceof Error?error.message:String(error);if(/network|offline|unavailable|timeout|connection/i.test(message)){if(activeTaxi)await queueSeatChange(kind,activeTaxi.id);}else throw error;}
+    catch(error){const message=error instanceof Error?error.message:String(error);if(/network|offline|unavailable|timeout|connection/i.test(message)){if(activeTaxi)await queueSeatChange(kind,activeTaxi.id);throw new Error('Offline: seat change queued. Passenger availability updates after server sync.');}else throw error;}
   };
   const runAction = async (key: string, fn: () => Promise<void>, successMsg: string) => {
     setBusyId(key);

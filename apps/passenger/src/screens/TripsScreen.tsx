@@ -72,6 +72,9 @@ export function TripsScreen() {
               Pay: <Text style={styles.bold}>{b.paymentMethod}</Text>
             </Text>
             <Text style={styles.metaItem}>
+              Payment: <Text style={styles.bold}>{b.paymentStatus === 'paid' ? 'Confirmed' : b.paymentStatus === 'refunded' ? 'Refunded' : 'Pending confirmation'}</Text>
+            </Text>
+            <Text style={styles.metaItem}>
               PIN: <Text style={styles.bold}>{b.boardingPin}</Text>
             </Text>
           </View>

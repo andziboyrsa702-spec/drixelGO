@@ -14,3 +14,4 @@ apps/*/android/
 apps/*/ios/
 *.log
 .DS_Store
+functions/lib/

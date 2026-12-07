@@ -1,4 +1,5 @@
 import {
+  collection,
   deleteDoc,
   doc,
   getDoc,
@@ -7,7 +8,8 @@ import {
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from './firebase.ts';
+import { db, firebaseApp, getActiveAuth, handleFirestoreError, OperationType } from './firebase.ts';
+import { getFunctions, httpsCallable } from 'firebase/functions';
 import {
   BoardingMethod,
   computeOccupancyStatus,
@@ -168,6 +170,23 @@ export async function requestTaxiSeat(params: {
 }): Promise<SeatBooking> {
   const bookingId = sanitizeId('bk');
   const seats = Math.max(1, Math.min(4, Math.round(params.seatsRequested)));
+  if (
+    (params.paymentMethod === 'cash' && !params.config.cashEnabled) ||
+    (params.paymentMethod === 'card' && !params.config.cardEnabled) ||
+    (params.paymentMethod === 'digital_wallet' && !params.config.digitalWalletEnabled)
+  ) {
+    throw new Error('This payment method is currently unavailable.');
+  }
+  if (
+    !Number.isFinite(params.config.commissionPercent) ||
+    params.config.commissionPercent < 0 ||
+    params.config.commissionPercent > 40 ||
+    !Number.isFinite(params.config.requestExpirySeconds) ||
+    params.config.requestExpirySeconds < 30 ||
+    params.config.requestExpirySeconds > 300
+  ) {
+    throw new Error('Booking configuration is invalid. Please refresh and try again.');
+  }
 
   try {
     const createdBooking = await runTransaction(db, async (tx) => {
@@ -184,9 +203,12 @@ export async function requestTaxiSeat(params: {
       if (!taxi.isOnline || !taxi.acceptingRequests) {
         throw new Error('This taxi is currently offline or paused for new requests.');
       }
-      if (taxi.availableSeats < seats) {
+
+      const alreadyReserved = Math.max(0, taxi.reservedSeats ?? 0);
+      const availableForRequest = taxi.availableSeats - alreadyReserved;
+      if (availableForRequest < seats) {
         throw new Error(
-          `Only ${taxi.availableSeats} seat(s) left on ${taxi.registrationPlate}. Please reduce seats or pick another taxi.`
+          `Only ${Math.max(0, availableForRequest)} unreserved seat(s) left on ${taxi.registrationPlate}. Please reduce seats or pick another taxi.`
         );
       }
 
@@ -238,14 +260,6 @@ export async function requestTaxiSeat(params: {
       return bookingData;
     });
 
-    await createNotification({
-      recipientUid: createdBooking.driverUid,
-      title: `New Seat Request (${createdBooking.seatsRequested} seat${createdBooking.seatsRequested > 1 ? 's' : ''})`,
-      body: `${createdBooking.passengerName} at ${createdBooking.pickupAddress} → ${createdBooking.destinationAddress} (R${createdBooking.fareZar.toFixed(0)}).`,
-      type: 'booking',
-      bookingId: createdBooking.id,
-    });
-
     return createdBooking;
   } catch (error) {
     if (error instanceof Error && !error.message.includes('Missing or insufficient permissions')) {
@@ -267,32 +281,55 @@ export async function driverRespondToBooking(
       const bookingSnap = await tx.get(bookingRef);
       if (!bookingSnap.exists()) throw new Error('Booking not found.');
       const booking = bookingSnap.data() as SeatBooking;
+      const currentUid = getActiveAuth().currentUser?.uid;
+      if (!currentUid || booking.driverUid !== currentUid) {
+        throw new Error('This request is not assigned to the signed-in driver.');
+      }
 
       if (booking.status !== 'requested') {
         throw new Error(`Request is already ${booking.status}.`);
       }
 
-      if (accept) {
-        if (Date.now() > booking.expiresAtMs) {
-          tx.update(bookingRef, {
-            status: 'expired',
-            cancelReason: 'Request timed out',
-            updatedAt: serverTimestamp(),
-          });
-          throw new Error('This request expired before acceptance.');
-        }
+      if (accept && Date.now() > booking.expiresAtMs) {
+        tx.update(bookingRef, {
+          status: 'expired',
+          cancelReason: 'Request timed out',
+          updatedAt: serverTimestamp(),
+        });
+        return { booking, expired: true };
+      }
 
+      if (accept) {
         const taxiRef = doc(db, 'taxis', booking.taxiId);
         const taxiSnap = await tx.get(taxiRef);
         if (!taxiSnap.exists()) throw new Error('Taxi record not found.');
         const taxi = taxiSnap.data() as TaxiVehicle;
 
-        if (taxi.availableSeats < booking.seatsRequested) {
+        if (taxi.verificationStatus !== 'approved' || !taxi.isOnline || !taxi.acceptingRequests) {
+          throw new Error('This vehicle is no longer approved and available for requests.');
+        }
+        if (taxi.driverUid !== booking.driverUid) {
+          throw new Error('This request is not assigned to this driver.');
+        }
+
+        // Count already accepted reservations and serialize competing acceptances
+        // through the taxi document so two drivers/actions cannot over-allocate seats.
+        const reservedSeats = Math.max(0, taxi.reservedSeats ?? 0);
+        const availableForAcceptance = taxi.availableSeats - reservedSeats;
+        if (availableForAcceptance < booking.seatsRequested) {
           throw new Error(
-            `Cannot accept: only ${taxi.availableSeats} seat(s) remaining on ${taxi.registrationPlate}.`
+            `Cannot accept: only ${Math.max(0, availableForAcceptance)} unreserved seat(s) remaining on ${taxi.registrationPlate}.`
           );
         }
 
+        // Reserve the seats on the taxi record in the same transaction as acceptance.
+        // This serializes simultaneous accepts and keeps the aggregate available to passengers.
+        tx.update(taxiRef, {
+          reservedSeats: reservedSeats + booking.seatsRequested,
+          acceptingRequests: taxi.isOnline && taxi.availableSeats > reservedSeats + booking.seatsRequested,
+          lastReservationBookingId: booking.id,
+          updatedAt: serverTimestamp(),
+        });
         tx.update(bookingRef, {
           status: 'accepted',
           cancelReason: '',
@@ -306,18 +343,12 @@ export async function driverRespondToBooking(
         });
       }
 
-      return booking;
+      return { booking, expired: false };
     });
 
-    await createNotification({
-      recipientUid: result.passengerUid,
-      title: accept ? 'Seat Request Accepted' : 'Seat Request Declined',
-      body: accept
-        ? `${result.registrationPlate} is heading to your pickup point. Boarding PIN: ${result.boardingPin}.`
-        : `${result.registrationPlate} could not take your request. Choose another nearby taxi.`,
-      type: 'booking',
-      bookingId,
-    });
+    if (result.expired) {
+      throw new Error('This request expired before acceptance.');
+    }
   } catch (error) {
     if (error instanceof Error && !error.message.includes('Missing or insufficient permissions')) {
       throw error;
@@ -333,13 +364,6 @@ export async function driverMarkArrived(bookingId: string, passengerUid: string,
       status: 'arrived',
       updatedAt: serverTimestamp(),
     });
-    await createNotification({
-      recipientUid: passengerUid,
-      title: 'Your Taxi Has Arrived',
-      body: `${plate} is at your pickup point. Share your 4-digit PIN when boarding.`,
-      type: 'boarding',
-      bookingId,
-    });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -350,68 +374,26 @@ export async function confirmPassengerBoardingAndStartTrip(params: {
   method: BoardingMethod;
   enteredPin?: string;
 }): Promise<void> {
-  const path = `bookings/${params.bookingId}`;
+  if (!getActiveAuth().currentUser) {
+    throw new Error('Sign in as the assigned driver before confirming boarding.');
+  }
+  if (params.method !== 'pin_verified' || !/^\\d{4}$/.test(params.enteredPin || '')) {
+    throw new Error('A valid 4-digit passenger boarding PIN is required.');
+  }
+
   try {
-    const result = await runTransaction(db, async (tx) => {
-      const bookingRef = doc(db, 'bookings', params.bookingId);
-      const bookingSnap = await tx.get(bookingRef);
-      if (!bookingSnap.exists()) throw new Error('Booking not found.');
-      const booking = bookingSnap.data() as SeatBooking;
-
-      if (!['accepted', 'arrived'].includes(booking.status)) {
-        throw new Error(`Cannot board passenger when trip status is ${booking.status}.`);
-      }
-
-      if (params.method === 'pin_verified') {
-        if ((params.enteredPin || '').trim() !== booking.boardingPin) {
-          throw new Error('Incorrect 4-digit boarding PIN. Ask the passenger to confirm their code.');
-        }
-      }
-
-      const taxiRef = doc(db, 'taxis', booking.taxiId);
-      const taxiSnap = await tx.get(taxiRef);
-      if (!taxiSnap.exists()) throw new Error('Taxi not found.');
-      const taxi = taxiSnap.data() as TaxiVehicle;
-
-      const newOccupied = taxi.occupiedSeats + booking.seatsRequested;
-      if (newOccupied > taxi.capacity) {
-        throw new Error(
-          `Capacity limit reached (${taxi.occupiedSeats}/${taxi.capacity}). Cannot board ${booking.seatsRequested} more passenger(s).`
-        );
-      }
-
-      const newAvailable = taxi.capacity - newOccupied;
-      const newStatus = computeOccupancyStatus(newOccupied, taxi.capacity);
-
-      tx.update(taxiRef, {
-        occupiedSeats: newOccupied,
-        availableSeats: newAvailable,
-        occupancyStatus: newStatus,
-        acceptingRequests: newAvailable > 0 ? taxi.acceptingRequests : false,
-        updatedAt: serverTimestamp(),
-      });
-
-      tx.update(bookingRef, {
-        status: 'in_progress',
-        boardingMethod: params.method,
-        updatedAt: serverTimestamp(),
-      });
-
-      return { booking, newAvailable };
-    });
-
-    await createNotification({
-      recipientUid: result.booking.passengerUid,
-      title: 'Boarding Confirmed — Trip Started',
-      body: `You are on board ${result.booking.registrationPlate} heading to ${result.booking.destinationAddress}.`,
-      type: 'boarding',
+    const functions = getFunctions(firebaseApp, 'africa-south1');
+    const confirmBoarding = httpsCallable<
+      { bookingId: string; enteredPin: string },
+      { success: boolean }
+    >(functions, 'confirmPassengerBoarding');
+    await confirmBoarding({
       bookingId: params.bookingId,
+      enteredPin: params.enteredPin as string,
     });
   } catch (error) {
-    if (error instanceof Error && !error.message.includes('Missing or insufficient permissions')) {
-      throw error;
-    }
-    handleFirestoreError(error, OperationType.UPDATE, path);
+    if (error instanceof Error) throw error;
+    handleFirestoreError(error, OperationType.UPDATE, `bookings/${params.bookingId}`);
   }
 }
 
@@ -440,26 +422,66 @@ export async function completeTripAndReleaseSeat(bookingId: string): Promise<voi
           occupiedSeats: newOccupied,
           availableSeats: newAvailable,
           occupancyStatus: newStatus,
-          acceptingRequests: taxi.isOnline && newAvailable > 0,
+          acceptingRequests: taxi.isOnline && newAvailable > Math.max(0, taxi.reservedSeats ?? 0),
           updatedAt: serverTimestamp(),
         });
       }
 
       tx.update(bookingRef, {
         status: 'completed',
-        paymentStatus: 'paid',
         updatedAt: serverTimestamp(),
       });
 
       return b;
     });
 
-    await createNotification({
-      recipientUid: booking.passengerUid,
-      title: 'Trip Completed — Receipt Ready',
-      body: `Arrived at ${booking.destinationAddress}. Fare: R${booking.fareZar.toFixed(2)} (${booking.paymentMethod}). Rate your driver!`,
-      type: 'payout',
-      bookingId,
+  } catch (error) {
+    if (error instanceof Error && !error.message.includes('Missing or insufficient permissions')) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function driverConfirmCashPayment(bookingId: string): Promise<void> {
+  const path = `bookings/${bookingId}`;
+  try {
+    const currentUid = getActiveAuth().currentUser?.uid;
+    if (!currentUid) throw new Error('Sign in as the assigned driver to confirm cash payment.');
+
+    const booking = await runTransaction(db, async (tx) => {
+      const bookingRef = doc(db, 'bookings', bookingId);
+      const bookingSnap = await tx.get(bookingRef);
+      if (!bookingSnap.exists()) throw new Error('Booking not found.');
+      const current = bookingSnap.data() as SeatBooking;
+
+      if (current.driverUid !== currentUid) {
+        throw new Error('Only the assigned driver can confirm this cash payment.');
+      }
+      if (current.status !== 'completed') {
+        throw new Error('Complete the trip before confirming cash payment.');
+      }
+      if (current.paymentMethod !== 'cash') {
+        throw new Error('Only cash payments can be confirmed manually. Card and wallet payments require provider confirmation.');
+      }
+      if (current.paymentStatus !== 'pending') {
+        throw new Error('This payment is not pending confirmation.');
+      }
+
+      tx.update(bookingRef, {
+        paymentStatus: 'paid',
+        updatedAt: serverTimestamp(),
+      });
+      return current;
+    });
+
+    await writeAuditLog({
+      actorUid: currentUid,
+      actorEmail: getActiveAuth().currentUser?.email || '',
+      action: 'CONFIRM_CASH_PAYMENT',
+      targetType: 'booking',
+      targetId: bookingId,
+      summary: `Driver confirmed cash payment for ${booking.registrationPlate}.`,
     });
   } catch (error) {
     if (error instanceof Error && !error.message.includes('Missing or insufficient permissions')) {
@@ -477,20 +499,48 @@ export async function cancelBookingByPassenger(
   const path = `bookings/${booking.id}`;
   const fee = booking.status === 'arrived' ? config.cancellationFeeAfterArrivalZar : 0;
   try {
-    await updateDoc(doc(db, 'bookings', booking.id), {
-      status: 'cancelled',
-      cancellationFeeZar: fee,
-      cancelReason: clampStr(reason || 'Cancelled by passenger', 160),
-      updatedAt: serverTimestamp(),
+    await runTransaction(db, async (tx) => {
+      const bookingRef = doc(db, 'bookings', booking.id);
+      const bookingSnap = await tx.get(bookingRef);
+      if (!bookingSnap.exists()) throw new Error('Booking not found.');
+      const current = bookingSnap.data() as SeatBooking;
+      if (current.passengerUid !== getActiveAuth().currentUser?.uid) {
+        throw new Error('Only the passenger who made this booking can cancel it.');
+      }
+      if (!['requested', 'accepted', 'arrived'].includes(current.status)) {
+        throw new Error('This trip can no longer be cancelled from the passenger app.');
+      }
+
+      const taxiRef = doc(db, 'taxis', current.taxiId);
+      let taxiForReservation: TaxiVehicle | null = null;
+      if (['accepted', 'arrived'].includes(current.status)) {
+        const taxiSnap = await tx.get(taxiRef);
+        if (taxiSnap.exists()) taxiForReservation = taxiSnap.data() as TaxiVehicle;
+      }
+
+      tx.update(bookingRef, {
+        status: 'cancelled',
+        cancellationFeeZar: fee,
+        cancelReason: clampStr(reason || 'Cancelled by passenger', 160),
+        updatedAt: serverTimestamp(),
+      });
+      if (['accepted', 'arrived'].includes(current.status) && taxiForReservation) {
+        const reservedSeats = Math.max(0, taxiForReservation.reservedSeats ?? 0);
+        if (reservedSeats >= current.seatsRequested) {
+          tx.update(taxiRef, {
+            reservedSeats: reservedSeats - current.seatsRequested,
+            acceptingRequests: taxiForReservation.isOnline && taxiForReservation.availableSeats > reservedSeats - current.seatsRequested,
+            lastReservationBookingId: booking.id,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
     });
-    await createNotification({
-      recipientUid: booking.driverUid,
-      title: 'Seat Request Cancelled',
-      body: `${booking.passengerName} cancelled their request on ${booking.registrationPlate}.`,
-      type: 'booking',
-      bookingId: booking.id,
-    });
+
   } catch (error) {
+    if (error instanceof Error && !error.message.includes('Missing or insufficient permissions')) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
@@ -543,19 +593,28 @@ export async function updateTaxiOccupancyAtomic(
       const current = snap.data() as TaxiVehicle;
       const patch = updater(current);
 
-      const nextCapacity = Math.max(
-        4,
-        Math.min(30, Math.round(patch.capacity ?? current.capacity))
-      );
-      const nextOccupied = Math.max(
-        0,
-        Math.min(nextCapacity, Math.round(patch.occupiedSeats ?? current.occupiedSeats))
-      );
+      const nextCapacity = Math.round(patch.capacity ?? current.capacity);
+      if (!Number.isFinite(nextCapacity) || nextCapacity < 4 || nextCapacity > 30) {
+        throw new Error('Vehicle capacity must be between 4 and 30 seats.');
+      }
+
+      const nextOccupied = Math.round(patch.occupiedSeats ?? current.occupiedSeats);
+      if (!Number.isFinite(nextOccupied) || nextOccupied < 0 || nextOccupied > nextCapacity) {
+        throw new Error(`Occupied seats must be between 0 and ${nextCapacity}.`);
+      }
+
+      const reservedSeats = Math.max(0, current.reservedSeats ?? 0);
+      if (nextOccupied + reservedSeats > nextCapacity) {
+        throw new Error(
+          `Capacity cannot be reduced below occupied plus reserved seats (${nextOccupied + reservedSeats}).`
+        );
+      }
+
       const nextAvailable = nextCapacity - nextOccupied;
       const nextOccupancyStatus = computeOccupancyStatus(nextOccupied, nextCapacity);
       const nextIsOnline = patch.isOnline ?? current.isOnline;
       const nextAccepting =
-        nextAvailable === 0
+        nextAvailable <= reservedSeats
           ? false
           : patch.acceptingRequests !== undefined
             ? patch.acceptingRequests
@@ -603,6 +662,16 @@ export async function updateTaxiLocationAndRoute(
   }
 }
 
+function isValidIsoExpiryDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T23:59:59.999Z`);
+  return (
+    !Number.isNaN(parsed.getTime()) &&
+    parsed.toISOString().slice(0, 10) === value &&
+    parsed.getTime() >= Date.now()
+  );
+}
+
 export async function registerDriverVehicleAndDocs(params: {
   driverUid: string;
   driverName: string;
@@ -623,6 +692,10 @@ export async function registerDriverVehicleAndDocs(params: {
   licenceExpiry: string;
   isAdminAutoApprove?: boolean;
 }): Promise<string> {
+  if (!isValidIsoExpiryDate(params.licenceExpiry)) {
+    throw new Error('Licence expiry must be a valid date in YYYY-MM-DD format.');
+  }
+
   const taxiId = sanitizeId('taxi');
   const docId = sanitizeId('kyc');
   const cap = Math.max(4, Math.min(30, Math.round(params.capacity)));
@@ -652,6 +725,7 @@ export async function registerDriverVehicleAndDocs(params: {
       capacity: cap,
       occupiedSeats: 0,
       availableSeats: cap,
+      reservedSeats: 0,
       occupancyStatus: 'empty',
       isOnline: Boolean(params.isAdminAutoApprove),
       acceptingRequests: Boolean(params.isAdminAutoApprove),

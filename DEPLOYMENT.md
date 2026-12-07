@@ -53,3 +53,37 @@ npx eas build --platform android --profile preview     # Test APK
 npx eas build --platform android --profile production  # Play Store AAB
 npx eas build --platform ios --profile production      # App Store IPA
 ```
+
+
+## Phase 1 server-side workflows
+
+The repository now includes Firebase Cloud Functions in `functions/`:
+
+- `notifyAdminsOfIncident` creates an in-app safety notification for each registered Control administrator when a new SOS/incident is submitted.
+- `expireStaleBookingRequests` runs every minute and expires only requests still in the `requested` state after their response deadline. Accepted trips are not automatically cancelled.
+- Both functions target the named Firestore database configured in `packages/shared/src/firebaseConfig.ts` and use the `africa-south1` region.
+
+### Deploy server-side workflows and Firestore rules
+
+1. Use a Firebase account with access to the DrixGO project and install the Firebase CLI.
+2. Confirm the project is on the Blaze plan; scheduled Cloud Functions require billing to be enabled.
+3. Review the project ID and named Firestore database ID in `packages/shared/src/firebaseConfig.ts`.
+4. Run:
+
+```bash
+firebase login
+firebase use gen-lang-client-0730244793
+npm --prefix functions install
+npm --prefix functions run build
+firebase deploy --only functions,firestore
+```
+
+5. In Firebase Console, confirm both functions deployed successfully and verify that the named database has the latest rules and indexes.
+
+### Operational setup still required before launch
+
+- Configure a real, staffed DrixGO safety desk number in Control → Fares & Rules. The SOS screen also provides South African emergency-call shortcuts; an in-app incident notification is not a substitute for emergency services or a staffed response team.
+- Configure and test FCM/APNs device registration and background notification delivery. The current driver alert is a foreground vibration; it does not guarantee alerts when the app is backgrounded or the phone is locked.
+- Select and configure a South African payment provider before enabling card or wallet payments. Until a verified provider callback is connected, card/wallet payments remain pending; a driver can only attest to cash received after a trip.
+- Complete secure vehicle-photo and licence-document upload, review, retention and access-control setup before collecting real identity documents.
+- Test the complete booking, seat-reservation, PIN boarding, cancellation, cash confirmation, SOS and request-expiry flows in a Firebase staging project before production release.

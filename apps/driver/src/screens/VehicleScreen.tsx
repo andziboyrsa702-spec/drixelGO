@@ -251,7 +251,7 @@ export function VehicleScreen() {
         {vehiclePhotoUri ? (
           <Image source={{ uri: vehiclePhotoUri }} style={{ width: '100%', height: 170, borderRadius: 12, marginBottom: 8 }} resizeMode="cover" />
         ) : (
-          <View style={{ padding: 18, borderRadius: 12, borderWidth: 1, borderColor: COLORS.slate200, backgroundColor: COLORS.slate50 }}>
+          <View style={{ padding: 18, borderRadius: 12, borderWidth: 1, borderColor: COLORS.slate200, backgroundColor: COLORS.slate100 }}>
             <Text style={styles.helper}>Upload a clear, recent photo showing the registered vehicle.</Text>
           </View>
         )}
@@ -342,7 +342,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   sectionTitle: { fontSize: 15, fontWeight: '800', color: COLORS.navy900 },
-  helper: { fontSize: 12, color: COLORS.slate500, lineHeight: 17 },
+  helper: { fontSize: 12, color: COLORS.slate1000, lineHeight: 17 },
   vehRow: {
     flexDirection: 'row',
     alignItems: 'center',

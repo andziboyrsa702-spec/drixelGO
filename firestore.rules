@@ -211,7 +211,7 @@ service cloud.firestore {
         && isValidId(data.driverUid)
         && isStringBounded(data.taxiId, 0, 64)
         && (!data.keys().hasAny(['driverAge']) || (data.driverAge is int && data.driverAge >= 18 && data.driverAge <= 100))
-        && isStringBounded(data.licenceCode, 2, 40)
+        && isStringBounded(data.licenceCode, 1, 40)
         && isStringBounded(data.pdpNumber, 2, 40)
         && isStringBounded(data.operatingPermitRef, 2, 60)
         && isStringBounded(data.associationName, 0, 100)

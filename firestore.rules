@@ -226,7 +226,6 @@ service cloud.firestore {
       return data.keys().hasAll([
           'id', 'passengerUid', 'passengerName', 'driverUid', 'taxiId',
           'registrationPlate', 'routeId', 'routeName',
-          'operatorUid',
           'pickupAddress', 'pickupLat', 'pickupLng',
           'destinationAddress', 'destinationLat', 'destinationLng',
           'seatsRequested', 'fareZar', 'platformFeeZar', 'driverEarningsZar',
@@ -238,6 +237,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'passengerUid', 'passengerName', 'driverUid', 'taxiId',
           'registrationPlate', 'routeId', 'routeName',
+          'operatorUid',
           'operatorUid',
           'pickupAddress', 'pickupLat', 'pickupLng',
           'destinationAddress', 'destinationLat', 'destinationLng',
@@ -252,6 +252,7 @@ service cloud.firestore {
         && isStringBounded(data.passengerName, 1, 80)
         && isValidId(data.driverUid)
         && isValidId(data.taxiId)
+        && (!data.keys().hasAny(['operatorUid']) || data.operatorUid == '' || isValidId(data.operatorUid))
         && isStringBounded(data.registrationPlate, 4, 20)
         && isStringBounded(data.routeId, 0, 64)
         && isStringBounded(data.routeName, 2, 100)

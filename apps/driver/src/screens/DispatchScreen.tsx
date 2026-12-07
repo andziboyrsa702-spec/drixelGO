@@ -84,12 +84,19 @@ export function DispatchScreen({
     [myTaxis, selectedTaxiId]
   );
 
-  // Background GPS runs only while the driver explicitly keeps the taxi online.
+  // Background GPS follows the taxi's server-side online state, so it survives tab changes.
   useEffect(() => {
-    if (!gpsBroadcast || !activeTaxi || !activeTaxi.isOnline) return;
-    let mounted = true;
-    void startDriverBackgroundLocation(activeTaxi.id).catch((error) => {
-      if (!mounted) return;
+    if (!activeTaxi) return;
+    if (!activeTaxi.isOnline) {
+      setGpsBroadcast(false);
+      void stopDriverBackgroundLocation().catch(() => undefined);
+      return;
+    }
+    let cancelled = false;
+    void startDriverBackgroundLocation(activeTaxi.id).then(() => {
+      if (!cancelled) setGpsBroadcast(true);
+    }).catch((error) => {
+      if (cancelled) return;
       setGpsBroadcast(false);
       setFeedback({ type: 'err', msg: error instanceof Error ? error.message : 'Background location could not start.' });
       void updateTaxiOccupancyAtomic(activeTaxi.id, () => ({
@@ -98,12 +105,11 @@ export function DispatchScreen({
       })).catch(() => undefined);
     });
     return () => {
-      mounted = false;
-      void stopDriverBackgroundLocation().catch((error) => {
-        console.warn('Could not stop DrixGO background GPS:', error);
-      });
+      // Do not stop the native task on screen unmount: it must keep tracking
+      // while the driver views Earnings or Vehicle & KYC.
+      cancelled = true;
     };
-  }, [gpsBroadcast, activeTaxi?.id, activeTaxi?.isOnline]);
+  }, [activeTaxi?.id, activeTaxi?.isOnline]);
 
   // Debounced live Nominatim destination search for driver
   useEffect(() => {

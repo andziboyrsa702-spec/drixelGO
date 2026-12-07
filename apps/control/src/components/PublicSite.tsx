@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowRight, BusFront, CarFront, MapPin, ShieldCheck, Smartphone, Users, WalletCards } from 'lucide-react';
+import { ArrowRight, BusFront, CarFront, MapPin, ShieldCheck } from 'lucide-react';
 
 const transport = [
   { icon: CarFront, title: 'Private rides', copy: 'Book a direct trip when you need a vehicle for yourself or your group.' },
@@ -28,7 +28,7 @@ export function PublicSite() {
             <a className="transition hover:text-zinc-950" href="#providers">For providers</a>
           </nav>
           <a href="/control" className="inline-flex items-center gap-2 rounded-lg bg-zinc-950 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-zinc-800">
-            Control portal <ArrowRight size={15} />
+            Admin Control <ArrowRight size={15} />
           </a>
         </div>
       </header>
@@ -63,7 +63,7 @@ export function PublicSite() {
             <div className="absolute -inset-5 rounded-[2rem] bg-lime-300/10 blur-3xl" />
             <div className="relative overflow-hidden rounded-[2rem] border border-white/10 bg-zinc-900 p-5 shadow-2xl sm:p-7">
               <div className="flex items-center justify-between border-b border-white/10 pb-5">
-                <div><p className="text-xs font-semibold uppercase tracking-widest text-zinc-500">Journey planner</p><p className="mt-1 text-lg font-bold">Where to today?</p></div>
+                <div><p className="text-xs font-semibold uppercase tracking-widest text-zinc-500">Journey flow preview</p><p className="mt-1 text-lg font-bold">Where to today?</p></div>
                 <span className="rounded-lg bg-lime-300/10 px-3 py-1.5 text-xs font-bold text-lime-300">DRIXGO</span>
               </div>
               <div className="mt-6 space-y-4">
@@ -81,7 +81,7 @@ export function PublicSite() {
                 {['Private ride', 'Shared seat', 'Shuttle'].map((item) => <div key={item} className="rounded-lg border border-white/10 bg-white/[.04] px-2 py-3 text-center text-xs font-semibold text-zinc-300">{item}</div>)}
               </div>
               <div className="mt-6 rounded-xl bg-lime-300 px-4 py-3.5 text-center text-sm font-black text-zinc-950">Plan a journey <ArrowRight size={15} className="ml-1 inline" /></div>
-              <p className="mt-3 text-center text-[11px] text-zinc-500">Journey options depend on provider availability and service coverage.</p>
+              <p className="mt-3 text-center text-[11px] text-zinc-500">Preview only. Live bookings are handled in the DrixGO Passenger app and depend on provider availability.</p>
             </div>
           </div>
         </div>
@@ -103,8 +103,8 @@ export function PublicSite() {
 
       <section id="providers" className="mx-auto max-w-7xl px-5 py-20 lg:px-8 lg:py-24">
         <div className="grid gap-10 rounded-3xl bg-lime-300 p-8 sm:p-12 lg:grid-cols-[1fr_auto] lg:items-center">
-          <div><p className="text-xs font-black uppercase tracking-[.2em] text-zinc-700">For drivers, operators and fleets</p><h2 className="mt-3 max-w-2xl text-3xl font-black tracking-tight sm:text-4xl">Bring your transport business onto one platform.</h2><p className="mt-4 max-w-2xl text-sm leading-7 text-zinc-800">Manage vehicles, driver verification, bookings and fleet activity through DrixGO's connected tools.</p></div>
-          <a href="/control" className="inline-flex items-center justify-center gap-2 rounded-xl bg-zinc-950 px-6 py-4 text-sm font-extrabold text-white transition hover:bg-zinc-800">Open provider portal <ArrowRight size={17} /></a>
+          <div><p className="text-xs font-black uppercase tracking-[.2em] text-zinc-700">For drivers, operators and fleets</p><h2 className="mt-3 max-w-2xl text-3xl font-black tracking-tight sm:text-4xl">Bring your transport business onto one platform.</h2><p className="mt-4 max-w-2xl text-sm leading-7 text-zinc-800">Drivers and operators use the DrixGO Driver app for vehicle onboarding and fleet tools. The Control dashboard is reserved for authorised administrators.</p></div>
+          <a href="/control" className="inline-flex items-center justify-center gap-2 rounded-xl bg-zinc-950 px-6 py-4 text-sm font-extrabold text-white transition hover:bg-zinc-800">Open Admin Control <ArrowRight size={17} /></a>
         </div>
       </section>
 

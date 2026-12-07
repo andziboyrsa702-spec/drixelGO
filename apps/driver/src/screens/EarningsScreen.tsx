@@ -60,7 +60,7 @@ export function EarningsScreen() {
       </View>
       <View style={styles.card}>
         <Text style={styles.cardTitle}>Last 7 days</Text>
-        <View style={styles.chart}>{weekly.map(d=><View key={d.label+String(d.start)} style={styles.barCol}><Text style={styles.barValue}>{d.value>0?Math.round(d.value):''}</Text><View style={styles.barTrack}><View style={[styles.bar,{height:`${Math.max(3,d.value/maxBar*76)}px`} as any]}/></View><Text style={styles.barLabel}>{d.label}</Text></View>)}</View>
+        <View style={styles.chart}>{weekly.map(d=><View key={d.label+String(d.start)} style={styles.barCol}><Text style={styles.barValue}>{d.value>0?Math.round(d.value):''}</Text><View style={styles.barTrack}><View style={[styles.bar,{height:Math.max(3,d.value/maxBar*76)}]}/></View><Text style={styles.barLabel}>{d.label}</Text></View>)}</View>
       </View>
       <View style={styles.card}>
         <Text style={styles.cardTitle}>Payment breakdown</Text>

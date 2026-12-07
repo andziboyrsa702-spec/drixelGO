@@ -638,18 +638,21 @@ export async function cancelBookingByPassenger(
         throw new Error('This trip can no longer be cancelled from the passenger app.');
       }
 
+      let reservationRef: ReturnType<typeof doc> | null = null;
+      let reservationSnapExists = false;
+      if (['accepted', 'arrived'].includes(current.status)) {
+        reservationRef = doc(db, 'seatReservations', booking.id);
+        const reservationSnap = await tx.get(reservationRef);
+        reservationSnapExists = reservationSnap.exists();
+      }
+
       tx.update(bookingRef, {
         status: 'cancelled',
         cancellationFeeZar: fee,
         cancelReason: clampStr(reason || 'Cancelled by passenger', 160),
         updatedAt: serverTimestamp(),
       });
-
-      if (['accepted', 'arrived'].includes(current.status)) {
-        const reservationRef = doc(db, 'seatReservations', booking.id);
-        const reservationSnap = await tx.get(reservationRef);
-        if (reservationSnap.exists()) tx.delete(reservationRef);
-      }
+      if (reservationRef && reservationSnapExists) tx.delete(reservationRef);
     });
 
     await createNotification({
@@ -723,6 +726,23 @@ export async function updateTaxiOccupancyAtomic(
       const nextOccupied = Math.round(patch.occupiedSeats ?? current.occupiedSeats);
       if (!Number.isFinite(nextOccupied) || nextOccupied < 0 || nextOccupied > nextCapacity) {
         throw new Error(`Occupied seats must be between 0 and ${nextCapacity}.`);
+      }
+
+      const activeReservations = await tx.get(
+        query(
+          collection(db, 'seatReservations'),
+          where('taxiId', '==', taxiId),
+          where('status', '==', 'active')
+        )
+      );
+      const reservedSeats = activeReservations.docs.reduce(
+        (total, item) => total + (item.data() as SeatReservation).seats,
+        0
+      );
+      if (nextOccupied + reservedSeats > nextCapacity) {
+        throw new Error(
+          `Capacity cannot be reduced below occupied plus reserved seats (${nextOccupied + reservedSeats}).`
+        );
       }
 
       const nextAvailable = nextCapacity - nextOccupied;

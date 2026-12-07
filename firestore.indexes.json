@@ -1,0 +1,13 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "seatReservations",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "taxiId", "order": "ASCENDING" },
+        { "fieldPath": "status", "order": "ASCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}

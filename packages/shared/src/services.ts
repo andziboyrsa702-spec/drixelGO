@@ -815,7 +815,7 @@ export async function adminMigrateLegacyDriverDocuments(
     const legacy = legacySnap.data() as DriverDocument;
     const taxiId = legacy.taxiId?.trim();
     const expiryText = legacy.licenceExpiry?.trim() ?? '';
-    if (!taxiId || legacySnap.id === taxiId || !/^[a-zA-Z0-9_-]{1,64}$/.test(taxiId)) continue;
+    if (!taxiId || !/^[a-zA-Z0-9_-]{1,64}$/.test(taxiId)) continue;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(expiryText)) continue;
 
     const expiryDate = new Date(`${expiryText}T23:59:59.999Z`);
@@ -826,7 +826,16 @@ export async function adminMigrateLegacyDriverDocuments(
 
     const targetRef = doc(db, 'driverDocuments', taxiId);
     const targetSnap = await getDoc(targetRef);
-    if (targetSnap.exists()) continue;
+    if (targetSnap.exists()) {
+      const linked = targetSnap.data() as DriverDocument;
+      if (linked.licenceExpiryAt) continue;
+      await updateDoc(targetRef, {
+        licenceExpiryAt: Timestamp.fromDate(expiryDate),
+        updatedAt: serverTimestamp(),
+      });
+      migrated += 1;
+      continue;
+    }
 
     await setDoc(targetRef, {
       ...legacy,

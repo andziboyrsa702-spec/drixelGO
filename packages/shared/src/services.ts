@@ -676,8 +676,12 @@ export async function updateTaxiOccupancyAtomic(
         0,
         Math.min(nextCapacity, Math.round(patch.occupiedSeats ?? current.occupiedSeats))
       );
-      const nextAvailable = nextCapacity - nextOccupied;
-      const nextOccupancyStatus = computeOccupancyStatus(nextOccupied, nextCapacity);
+      const nextReserved = Math.max(0, Math.round(current.reservedSeats ?? 0));
+      if (nextOccupied + nextReserved > nextCapacity) {
+        throw new Error('Capacity cannot be lower than occupied plus reserved seats.');
+      }
+      const nextAvailable = nextCapacity - nextOccupied - nextReserved;
+      const nextOccupancyStatus = computeOccupancyStatus(nextOccupied + nextReserved, nextCapacity);
       const nextIsOnline = patch.isOnline ?? current.isOnline;
       const nextAccepting =
         nextAvailable === 0
@@ -689,6 +693,7 @@ export async function updateTaxiOccupancyAtomic(
       tx.update(ref, {
         capacity: nextCapacity,
         occupiedSeats: nextOccupied,
+        reservedSeats: nextReserved,
         availableSeats: nextAvailable,
         occupancyStatus: nextOccupancyStatus,
         isOnline: nextIsOnline,

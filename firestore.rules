@@ -582,6 +582,17 @@ service cloud.firestore {
             existing().driverUid == request.auth.uid
             && existing().status == 'requested'
             && incoming().status in ['accepted', 'rejected']
+            && (
+              incoming().status == 'rejected'
+              || (
+                exists(/databases/$(database)/documents/taxis/$(existing().taxiId))
+                && get(/databases/$(database)/documents/taxis/$(existing().taxiId)).data.driverUid == request.auth.uid
+                && get(/databases/$(database)/documents/taxis/$(existing().taxiId)).data.verificationStatus == 'approved'
+                && get(/databases/$(database)/documents/taxis/$(existing().taxiId)).data.isOnline == true
+                && get(/databases/$(database)/documents/taxis/$(existing().taxiId)).data.acceptingRequests == true
+                && get(/databases/$(database)/documents/taxis/$(existing().taxiId)).data.availableSeats >= existing().seatsRequested
+              )
+            )
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancelReason', 'updatedAt'])
           )
           || (
@@ -596,7 +607,7 @@ service cloud.firestore {
             existing().driverUid == request.auth.uid
             && existing().status in ['accepted', 'arrived', 'boarded']
             && incoming().status in ['boarded', 'in_progress']
-            && incoming().boardingMethod in ['driver_confirmed', 'pin_verified']
+            && incoming().boardingMethod == 'pin_verified'
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'boardingMethod', 'updatedAt'])
           )
           || (
@@ -604,7 +615,7 @@ service cloud.firestore {
             existing().driverUid == request.auth.uid
             && existing().status in ['boarded', 'in_progress']
             && incoming().status == 'completed'
-            && incoming().paymentStatus in ['paid', 'pending']
+            && incoming().paymentStatus == existing().paymentStatus
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentStatus', 'updatedAt'])
           )
           || (

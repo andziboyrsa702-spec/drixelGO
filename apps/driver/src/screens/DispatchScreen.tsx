@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import * as Location from 'expo-location';
 import * as Notifications from 'expo-notifications';
+import { startDriverBackgroundLocation, stopDriverBackgroundLocation } from '../backgroundLocation';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -83,40 +84,24 @@ export function DispatchScreen({
     [myTaxis, selectedTaxiId]
   );
 
-  // Continuous live GPS broadcast while enabled & online
+  // Background GPS runs only while the driver explicitly keeps the taxi online.
   useEffect(() => {
     if (!gpsBroadcast || !activeTaxi || !activeTaxi.isOnline) return;
-    let subscription: Location.LocationSubscription | null = null;
     let mounted = true;
-
-    (async () => {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted' || !mounted) {
-        setGpsBroadcast(false);
-        return;
-      }
-      subscription = await Location.watchPositionAsync(
-        {
-          accuracy: Location.Accuracy.High,
-          timeInterval: 6000,
-          distanceInterval: 15,
-        },
-        (loc) => {
-          const now = Date.now();
-          if (now - lastPushRef.current < 5500) return;
-          lastPushRef.current = now;
-          void updateTaxiLocationAndRoute(activeTaxi.id, {
-            lat: loc.coords.latitude,
-            lng: loc.coords.longitude,
-            heading: Math.max(0, Math.round(loc.coords.heading ?? 0)),
-          });
-        }
-      );
-    })();
-
+    void startDriverBackgroundLocation(activeTaxi.id).catch((error) => {
+      if (!mounted) return;
+      setGpsBroadcast(false);
+      setFeedback({ type: 'err', msg: error instanceof Error ? error.message : 'Background location could not start.' });
+      void updateTaxiOccupancyAtomic(activeTaxi.id, () => ({
+        isOnline: false,
+        acceptingRequests: false,
+      })).catch(() => undefined);
+    });
     return () => {
       mounted = false;
-      subscription?.remove();
+      void stopDriverBackgroundLocation().catch((error) => {
+        console.warn('Could not stop DrixGO background GPS:', error);
+      });
     };
   }, [gpsBroadcast, activeTaxi?.id, activeTaxi?.isOnline]);
 

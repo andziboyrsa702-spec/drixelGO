@@ -515,18 +515,6 @@ service cloud.firestore {
                   >= getAfter(/databases/$(database)/documents/bookings/$(incoming().lastReservationBookingId)).data.seatsRequested
               )
               || (
-                existing().driverUid == request.auth.uid
-                && getAfter(/databases/$(database)/documents/bookings/$(incoming().lastReservationBookingId)).data.driverUid == request.auth.uid
-                && getAfter(/databases/$(database)/documents/bookings/$(incoming().lastReservationBookingId)).data.status == 'in_progress'
-                && incoming().reservedSeats == (
-                  existing().get('reservedSeats', 0)
-                    >= getAfter(/databases/$(database)/documents/bookings/$(incoming().lastReservationBookingId)).data.seatsRequested
-                  ? existing().get('reservedSeats', 0)
-                    - getAfter(/databases/$(database)/documents/bookings/$(incoming().lastReservationBookingId)).data.seatsRequested
-                  : 0
-                )
-              )
-              || (
                 getAfter(/databases/$(database)/documents/bookings/$(incoming().lastReservationBookingId)).data.passengerUid == request.auth.uid
                 && getAfter(/databases/$(database)/documents/bookings/$(incoming().lastReservationBookingId)).data.status == 'cancelled'
                 && incoming().reservedSeats == (
@@ -670,14 +658,6 @@ service cloud.firestore {
             && existing().status == 'accepted'
             && incoming().status == 'arrived'
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
-          )
-          || (
-            // Action 3: Driver confirms boarding & starts trip
-            existing().driverUid == request.auth.uid
-            && existing().status in ['accepted', 'arrived', 'boarded']
-            && incoming().status in ['boarded', 'in_progress']
-            && incoming().boardingMethod == 'pin_verified'
-            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'boardingMethod', 'updatedAt'])
           )
           || (
             // Action 4: Driver completes trip & records payment

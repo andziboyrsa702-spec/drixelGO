@@ -35,10 +35,12 @@ export function EarningsScreen() {
     const net=filtered.reduce((s,b)=>s+b.driverEarningsZar,0);
     const seats=filtered.reduce((s,b)=>s+b.seatsRequested,0);
     const cash=filtered.filter(b=>b.paymentMethod==='cash');
-    const cashGross=cash.reduce((s,b)=>s+b.fareZar,0);
-    const feeOwed=cash.reduce((s,b)=>s+b.platformFeeZar,0);
+    const cashConfirmed=cash.filter(b=>b.paymentStatus==='paid');
+    const cashGross=cashConfirmed.reduce((s,b)=>s+b.fareZar,0);
+    const cashAwaiting=cash.filter(b=>b.paymentStatus!=='paid').reduce((s,b)=>s+b.fareZar,0);
+    const feeOwed=cashConfirmed.reduce((s,b)=>s+b.platformFeeZar,0);
     const inApp=filtered.filter(b=>b.paymentMethod!=='cash'&&b.paymentStatus==='paid').reduce((s,b)=>s+b.driverEarningsZar,0);
-    return {gross,fee,net,seats,cashGross,feeOwed,inApp};
+    return {gross,fee,net,seats,cashGross,cashAwaiting,feeOwed,inApp};
   },[filtered]);
   const weekly=useMemo(()=>{
     const days=Array.from({length:7},(_,i)=>{const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-(6-i));return {label:d.toLocaleDateString('en-ZA',{weekday:'short'}),start:d.getTime(),value:0};});
@@ -65,8 +67,9 @@ export function EarningsScreen() {
       <View style={styles.card}>
         <Text style={styles.cardTitle}>Payment breakdown</Text>
         <View style={styles.breakRow}><View><Text style={styles.breakTitle}>In-app earnings</Text><Text style={styles.muted}>Paid through DrixGO</Text></View><Text style={styles.breakAmount}>{formatZar(summary.inApp)}</Text></View>
-        <View style={styles.breakRow}><View><Text style={styles.breakTitle}>Cash collected</Text><Text style={styles.muted}>Cash fares confirmed by you</Text></View><Text style={styles.breakAmount}>{formatZar(summary.cashGross)}</Text></View>
-        <View style={styles.feeNotice}><Text style={styles.feeTitle}>Fee owed to DrixGO</Text><Text style={styles.feeAmount}>{formatZar(summary.feeOwed)}</Text><Text style={styles.feeCopy}>Platform fees associated with cash trips are tracked separately. Settlement timing and payment instructions must be confirmed with DrixGO operations.</Text></View>
+        <View style={styles.breakRow}><View><Text style={styles.breakTitle}>Cash collected</Text><Text style={styles.muted}>Trips you confirmed as collected</Text></View><Text style={styles.breakAmount}>{formatZar(summary.cashGross)}</Text></View>
+        <View style={styles.breakRow}><View><Text style={styles.breakTitle}>Cash awaiting confirmation</Text><Text style={styles.muted}>Not counted as collected yet</Text></View><Text style={styles.breakAmount}>{formatZar(summary.cashAwaiting)}</Text></View>
+        <View style={styles.feeNotice}><Text style={styles.feeTitle}>Fee owed to DrixGO</Text><Text style={styles.feeAmount}>{formatZar(summary.feeOwed)}</Text><Text style={styles.feeCopy}>Platform fees associated with cash trips are tracked separately. This is the fee from cash trips you confirmed as collected. Driver cash confirmation does not settle the fee. Settlement must be verified against a connected payment provider or reconciled bank record.</Text></View>
       </View>
       <Text style={styles.listTitle}>{period} trips ({filtered.length})</Text>
     </View>}

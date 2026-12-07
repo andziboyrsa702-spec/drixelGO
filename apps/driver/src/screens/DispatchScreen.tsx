@@ -687,7 +687,7 @@ export function DispatchScreen({
                   void runAction(
                     `done_${trip.id}`,
                     () => completeTripAndReleaseSeat(trip.id),
-                    `Trip completed! ${formatZar(trip.driverEarningsZar)} earned.`
+                    `Trip completed. ${formatZar(trip.driverEarningsZar)} is pending payment confirmation.`
                   )
                 }
                 style={styles.completeBtn}

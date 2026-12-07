@@ -10,7 +10,7 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from './firebase.ts';
+import { db, getActiveAuth, handleFirestoreError, OperationType } from './firebase.ts';
 import {
   BoardingMethod,
   computeOccupancyStatus,
@@ -287,6 +287,10 @@ export async function driverRespondToBooking(
       const bookingSnap = await tx.get(bookingRef);
       if (!bookingSnap.exists()) throw new Error('Booking not found.');
       const booking = bookingSnap.data() as SeatBooking;
+      const currentUid = getActiveAuth().currentUser?.uid;
+      if (!currentUid || booking.driverUid !== currentUid) {
+        throw new Error('This request is not assigned to the signed-in driver.');
+      }
 
       if (booking.status !== 'requested') {
         throw new Error(`Request is already ${booking.status}.`);
@@ -317,7 +321,7 @@ export async function driverRespondToBooking(
         // Count already accepted reservations and serialize competing acceptances
         // through the taxi document so two drivers/actions cannot over-allocate seats.
         const assignedBookings = await tx.get(
-          query(collection(db, 'bookings'), where('driverUid', '==', booking.driverUid))
+          query(collection(db, 'bookings'), where('driverUid', '==', currentUid))
         );
         const reservedSeats = assignedBookings.docs.reduce((total, item) => {
           const other = item.data() as SeatBooking;

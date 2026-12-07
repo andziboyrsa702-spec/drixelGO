@@ -36,6 +36,7 @@ export function VehicleScreen() {
   const [association, setAssociation] = useState('');
   const [expiry, setExpiry] = useState('');
   const [vehiclePhotoUri, setVehiclePhotoUri] = useState<string | null>(null);
+  const [pendingPhotoTaxiId, setPendingPhotoTaxiId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
@@ -97,7 +98,7 @@ export function VehicleScreen() {
         lat: driverLocation.lat,
         lng: driverLocation.lng,
       });
-      const taxiId = await registerDriverVehicleAndDocs({
+      const taxiId = pendingPhotoTaxiId ?? await registerDriverVehicleAndDocs({
         driverUid: firebaseUser.uid,
         driverName: userProfile?.displayName || firebaseUser.displayName || 'Driver',
         registrationPlate: plate.trim(),
@@ -117,11 +118,13 @@ export function VehicleScreen() {
         licenceExpiry: expiry.trim(),
         isAdminAutoApprove: isAdmin,
       });
+      setPendingPhotoTaxiId(taxiId);
       await uploadVehiclePhotoAndAttach({
         driverUid: firebaseUser.uid,
         taxiId,
         localUri: vehiclePhotoUri,
       });
+      setPendingPhotoTaxiId(null);
       setVehiclePhotoUri(null);
       setPlate('');
       setModel('');

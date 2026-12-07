@@ -160,6 +160,12 @@ export async function uploadVehiclePhotoAndAttach(params: {
   const user = getActiveAuth().currentUser;
   if (!user || user.uid !== params.driverUid) throw new Error('Sign in as the vehicle owner before uploading its photo.');
   if (!params.localUri.trim()) throw new Error('Choose a vehicle photo first.');
+  const taxiRef = doc(db, 'taxis', params.taxiId);
+  const taxiSnap = await getDoc(taxiRef);
+  if (!taxiSnap.exists() || (taxiSnap.data() as TaxiVehicle).driverUid !== params.driverUid) {
+    throw new Error('This vehicle is not registered to the signed-in driver.');
+  }
+  const previousPhotoUrl = (taxiSnap.data() as TaxiVehicle).vehiclePhotoUrl || '';
   const response = await fetch(params.localUri);
   if (!response.ok) throw new Error('Could not read the selected vehicle photo.');
   const blob = await response.blob();
@@ -171,7 +177,10 @@ export async function uploadVehiclePhotoAndAttach(params: {
   await uploadBytes(objectRef, blob, { contentType });
   const photoUrl = await getDownloadURL(objectRef);
   try {
-    await updateDoc(doc(db, 'taxis', params.taxiId), { vehiclePhotoUrl: photoUrl, updatedAt: serverTimestamp() });
+    await updateDoc(taxiRef, { vehiclePhotoUrl: photoUrl, updatedAt: serverTimestamp() });
+    if (previousPhotoUrl && previousPhotoUrl !== photoUrl) {
+      await deleteObject(storageRef(storage, previousPhotoUrl)).catch(() => undefined);
+    }
     return photoUrl;
   } catch (error) {
     await deleteObject(objectRef).catch(() => undefined);

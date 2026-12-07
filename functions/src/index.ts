@@ -5,6 +5,7 @@ import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
+import { onSchedule } from 'firebase-functions/v2/scheduler';
 
 const app = initializeApp();
 const DATABASE_ID = 'ai-studio-0939ff8a-29b5-4835-a5c3-6efdd9b87a6e';
@@ -67,14 +68,28 @@ async function sendExpoPush(uid: string, notification: DrixgoNotification, notif
     throw new Error(`Expo Push API returned ${response.status}: ${details.slice(0, 500)}`);
   }
 
-  const payload = await response.json() as { data?: { status?: string; message?: string } };
-  if (payload.data?.status === 'error') {
-    logger.error('Expo rejected push notification', {
-      uid,
-      notificationId,
-      message: payload.data.message || 'Unknown push error',
-    });
+  const payload = await response.json() as {
+    data?: { status?: string; message?: string; id?: string; details?: { error?: string } }
+      | Array<{ status?: string; message?: string; id?: string; details?: { error?: string } }>;
+  };
+  const ticket = Array.isArray(payload.data) ? payload.data[0] : payload.data;
+  if (!ticket || ticket.status !== 'ok' || !ticket.id) {
+    const message = ticket?.message || ticket?.details?.error || 'Expo returned no successful push ticket.';
+    logger.error('Expo rejected push notification', { uid, notificationId, message });
+    throw new Error(`Expo push ticket failed: ${message}`);
   }
+
+  // Expo tickets are not delivery receipts. Persist the ticket for later
+  // receipt polling so device-token errors and provider delivery failures are visible.
+  await db.collection('pushReceipts').doc(ticket.id).set({
+    ticketId: ticket.id,
+    uid,
+    notificationId,
+    expoPushToken: token,
+    status: 'pending',
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
 }
 
 /**
@@ -97,6 +112,53 @@ export const deliverUserPushNotification = onDocumentCreated(
       return;
     }
     await sendExpoPush(notification.recipientUid, notification, event.params.notificationId);
+  },
+);
+
+
+/** Poll Expo delivery receipts after the provider's processing window. */
+export const reconcileExpoPushReceipts = onSchedule(
+  { schedule: 'every 15 minutes', region: 'us-central1', timeZone: 'Africa/Johannesburg' },
+  async () => {
+    const pending = await db.collection('pushReceipts').where('status', '==', 'pending').limit(100).get();
+    const ready = pending.docs.filter((doc) => {
+      const createdAt = doc.data().createdAt;
+      const createdMs = typeof createdAt?.toMillis === 'function' ? createdAt.toMillis() : new Date(createdAt).getTime();
+      return Number.isFinite(createdMs) && Date.now() - createdMs >= 15 * 60 * 1000;
+    });
+    if (!ready.length) return;
+
+    const ids = ready.map((doc) => doc.id);
+    const response = await fetch('https://exp.host/--/api/v2/push/getReceipts', {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids }),
+    });
+    if (!response.ok) throw new Error(`Expo receipt API returned ${response.status}: ${(await response.text()).slice(0, 300)}`);
+    const payload = await response.json() as { data?: Record<string, { status?: string; message?: string; details?: { error?: string } }> };
+    const batch = db.batch();
+    for (const receiptDoc of ready) {
+      const receipt = payload.data?.[receiptDoc.id];
+      if (!receipt) continue;
+      const failed = receipt.status !== 'ok';
+      batch.set(receiptDoc.ref, {
+        status: failed ? 'error' : 'delivered_to_push_provider',
+        providerMessage: receipt.message || '',
+        providerError: receipt.details?.error || '',
+        checkedAt: new Date(),
+        updatedAt: new Date(),
+      }, { merge: true });
+      if (receipt.details?.error === 'DeviceNotRegistered') {
+        const uid = String(receiptDoc.data().uid || '');
+        const token = String(receiptDoc.data().expoPushToken || '');
+        const tokenRef = db.collection('pushTokens').doc(uid);
+        const tokenSnap = await tokenRef.get();
+        if (tokenSnap.exists && tokenSnap.data()?.expoPushToken === token) {
+          batch.delete(tokenRef);
+        }
+      }
+    }
+    await batch.commit();
   },
 );
 

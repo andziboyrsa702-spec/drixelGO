@@ -596,6 +596,14 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancelReason', 'updatedAt'])
           )
           || (
+            // Action 1b: Driver closes a request that has passed its response deadline
+            existing().driverUid == request.auth.uid
+            && existing().status == 'requested'
+            && existing().expiresAtMs <= request.time.toMillis()
+            && incoming().status == 'expired'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancelReason', 'updatedAt'])
+          )
+          || (
             // Action 2: Driver arrives at pickup
             existing().driverUid == request.auth.uid
             && existing().status == 'accepted'

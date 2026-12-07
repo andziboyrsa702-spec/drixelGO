@@ -53,7 +53,7 @@ export function VehicleScreen() {
   const handleRegister = async () => {
     const expiryDate = new Date(`${expiry.trim()}T23:59:59.999Z`);
     if (
-      !/^\\d{4}-\\d{2}-\\d{2}$/.test(expiry.trim()) ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(expiry.trim()) ||
       Number.isNaN(expiryDate.getTime()) ||
       expiryDate.toISOString().slice(0, 10) !== expiry.trim() ||
       expiryDate.getTime() < Date.now()

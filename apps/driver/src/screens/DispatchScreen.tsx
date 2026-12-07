@@ -17,6 +17,7 @@ import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import {
+  applyQueuedTaxiSeatChange,
   completeTripAndReleaseSeat,
   confirmPassengerBoardingAndStartTrip,
   driverMarkArrived,
@@ -241,7 +242,7 @@ export function DispatchScreen({
   const queueSeatChange=async(kind:'plus'|'minus',taxiId:string)=>{
     const raw=await AsyncStorage.getItem(SEAT_QUEUE_KEY);
     const queue=raw?JSON.parse(raw):[];
-    queue.push({id:String(Date.now())+'-'+String(Math.random()),kind,taxiId});
+    queue.push({id:'seat_'+Date.now()+'_'+Math.random().toString(36).slice(2,8),kind,taxiId});
     await AsyncStorage.setItem(SEAT_QUEUE_KEY,JSON.stringify(queue));
     setPendingSeatChanges(queue.length);
     setFeedback({type:'err',msg:'Offline: saved on this device. Passenger availability remains server-confirmed until sync.'});
@@ -252,7 +253,7 @@ export function DispatchScreen({
     const remaining=[];
     for(let i=0;i<queue.length;i++){
       const item=queue[i];
-      try{await updateTaxiOccupancyAtomic(item.taxiId,(cur)=>({occupiedSeats:item.kind==='plus'?Math.min(cur.capacity-(cur.reservedSeats||0),cur.occupiedSeats+1):Math.max(0,cur.occupiedSeats-1)}));}
+      try{await applyQueuedTaxiSeatChange(item.taxiId,item.id,item.kind==='plus'?1:-1);}
       catch{remaining.push(...queue.slice(i));break;}
     }
     await AsyncStorage.setItem(SEAT_QUEUE_KEY,JSON.stringify(remaining));

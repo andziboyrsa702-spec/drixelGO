@@ -410,7 +410,7 @@ export function DispatchScreen({
                 () =>
                   updateTaxiOccupancyAtomic(activeTaxi.id, (cur) => ({
                     isOnline: !cur.isOnline,
-                    acceptingRequests: !cur.isOnline && cur.availableSeats > 0,
+                    acceptingRequests: !cur.isOnline && cur.availableSeats - (cur.reservedSeats ?? 0) > 0,
                   })),
                 activeTaxi.isOnline ? 'Vehicle set Offline.' : 'Vehicle is now ONLINE!'
               )
@@ -461,7 +461,7 @@ export function DispatchScreen({
           </Pressable>
         </View>
 
-        <SeatMatrix capacity={activeTaxi.capacity} occupiedSeats={activeTaxi.occupiedSeats} />
+        <SeatMatrix capacity={activeTaxi.capacity} occupiedSeats={activeTaxi.occupiedSeats} reservedSeats={activeTaxi.reservedSeats ?? 0} />
 
         <View style={styles.seatBtnGrid}>
           <Pressable

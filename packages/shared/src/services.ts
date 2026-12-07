@@ -5,6 +5,8 @@ import {
   doc,
   getDocs,
   getDoc,
+  query,
+  where,
   runTransaction,
   serverTimestamp,
   setDoc,

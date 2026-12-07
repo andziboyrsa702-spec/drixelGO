@@ -37,7 +37,7 @@ export function Stepper({value,min=0,max=30,onChange,label}:{value:number;min?:n
 export function EmptyState({icon='file-tray-outline',title,body,action,onAction}:{icon?:keyof typeof Ionicons.glyphMap;title:string;body:string;action?:string;onAction?:()=>void}) {
  return <View style={ui.empty}><Ionicons name={icon} size={36} color={C.textMuted}/><Text style={ui.emptyTitle}>{title}</Text><Text style={ui.emptyBody}>{body}</Text>{action&&onAction&&<PrimaryButton label={action} onPress={onAction}/>}</View>;
 }
-export function Skeleton({height=18,width='100%'}:{height?:number;width?:number|string}) {
+export function Skeleton({height=18,width='100%'}:{height?:number;width?:number|`${number}%`}) {
  const opacity=useRef(new Animated.Value(.45)).current;
  useEffect(()=>{const loop=Animated.loop(Animated.sequence([Animated.timing(opacity,{toValue:.9,duration:650,useNativeDriver:true}),Animated.timing(opacity,{toValue:.45,duration:650,useNativeDriver:true})]));loop.start();return()=>loop.stop();},[opacity]);
  return <Animated.View style={{height,width,backgroundColor:C.surfaceSubtle,borderRadius:8,opacity}}/>;

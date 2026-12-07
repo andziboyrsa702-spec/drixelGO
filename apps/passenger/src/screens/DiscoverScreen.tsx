@@ -279,6 +279,14 @@ export function DiscoverScreen({
   };
 
   const handleConfirmRide = async () => {
+    if (bookingBusy) return;
+    if (activeBooking) {
+      Alert.alert(
+        'Active Trip Already Exists',
+        'Complete or cancel your current request before booking another ride.'
+      );
+      return;
+    }
     if (!destination) {
       setSearchField('destination');
       setSearchOpen(true);

@@ -274,12 +274,14 @@ export async function driverRespondToBooking(
 
       if (accept) {
         if (Date.now() > booking.expiresAtMs) {
+          // Commit the expiry transition. Throwing inside a Firestore transaction
+          // aborts all writes, which previously left timed-out requests pending.
           tx.update(bookingRef, {
             status: 'expired',
             cancelReason: 'Request timed out',
             updatedAt: serverTimestamp(),
           });
-          throw new Error('This request expired before acceptance.');
+          return { booking, expired: true };
         }
 
         const taxiRef = doc(db, 'taxis', booking.taxiId);
@@ -287,6 +289,13 @@ export async function driverRespondToBooking(
         if (!taxiSnap.exists()) throw new Error('Taxi record not found.');
         const taxi = taxiSnap.data() as TaxiVehicle;
 
+        if (
+          taxi.verificationStatus !== 'approved' ||
+          !taxi.isOnline ||
+          !taxi.acceptingRequests
+        ) {
+          throw new Error('This vehicle is no longer approved and available for requests.');
+        }
         if (taxi.availableSeats < booking.seatsRequested) {
           throw new Error(
             `Cannot accept: only ${taxi.availableSeats} seat(s) remaining on ${taxi.registrationPlate}.`
@@ -306,15 +315,19 @@ export async function driverRespondToBooking(
         });
       }
 
-      return booking;
+      return { booking, expired: false };
     });
 
+    if (result.expired) {
+      throw new Error('This request expired before acceptance.');
+    }
+
     await createNotification({
-      recipientUid: result.passengerUid,
+      recipientUid: result.booking.passengerUid,
       title: accept ? 'Seat Request Accepted' : 'Seat Request Declined',
       body: accept
-        ? `${result.registrationPlate} is heading to your pickup point. Boarding PIN: ${result.boardingPin}.`
-        : `${result.registrationPlate} could not take your request. Choose another nearby taxi.`,
+        ? `${result.booking.registrationPlate} is heading to your pickup point. Boarding PIN: ${result.booking.boardingPin}.`
+        : `${result.booking.registrationPlate} could not take your request. Choose another nearby taxi.`,
       type: 'booking',
       bookingId,
     });
@@ -445,9 +458,11 @@ export async function completeTripAndReleaseSeat(bookingId: string): Promise<voi
         });
       }
 
+      // Completing a journey must not imply that money was received.
+      // Payment is kept in its existing state until a real cash confirmation
+      // or payment-provider confirmation workflow records settlement.
       tx.update(bookingRef, {
         status: 'completed',
-        paymentStatus: 'paid',
         updatedAt: serverTimestamp(),
       });
 
@@ -456,8 +471,8 @@ export async function completeTripAndReleaseSeat(bookingId: string): Promise<voi
 
     await createNotification({
       recipientUid: booking.passengerUid,
-      title: 'Trip Completed — Receipt Ready',
-      body: `Arrived at ${booking.destinationAddress}. Fare: R${booking.fareZar.toFixed(2)} (${booking.paymentMethod}). Rate your driver!`,
+      title: 'Trip Completed',
+      body: `Arrived at ${booking.destinationAddress}. Fare: R${booking.fareZar.toFixed(2)} (${booking.paymentMethod}). Payment status: ${booking.paymentStatus}. Rate your driver!`,
       type: 'payout',
       bookingId,
     });

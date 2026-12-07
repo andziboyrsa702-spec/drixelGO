@@ -717,7 +717,6 @@ export async function updateTaxiOccupancyAtomic(
       }
 
       const nextAvailable = nextCapacity - nextOccupied;
-      const reservedSeats = Math.max(0, current.reservedSeats ?? 0);
       const nextOccupancyStatus = computeOccupancyStatus(nextOccupied, nextCapacity);
       const nextIsOnline = patch.isOnline ?? current.isOnline;
       const nextAccepting =

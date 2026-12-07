@@ -20,7 +20,6 @@ import {
   PlatformConfig,
   reverseGeocodePoint,
   SeatBooking,
-  SeatReservation,
   TaxiRank,
   TaxiVehicle,
   UserNotification,
@@ -52,7 +51,6 @@ interface PassengerContextValue {
 
   taxis: TaxiVehicle[];
   bookings: SeatBooking[];
-  seatReservations: SeatReservation[];
   notifications: UserNotification[];
   platformConfig: PlatformConfig;
   dataLoading: boolean;
@@ -77,7 +75,6 @@ export function PassengerProvider({ children }: { children: React.ReactNode }) {
 
   const [taxis, setTaxis] = useState<TaxiVehicle[]>([]);
   const [bookings, setBookings] = useState<SeatBooking[]>([]);
-  const [seatReservations, setSeatReservations] = useState<SeatReservation[]>([]);
   const [notifications, setNotifications] = useState<UserNotification[]>([]);
   const [platformConfig, setPlatformConfig] = useState<PlatformConfig>(DEFAULT_PLATFORM_CONFIG);
   const [dataLoading, setDataLoading] = useState(true);
@@ -233,7 +230,6 @@ export function PassengerProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!authReady || !uid) {
       setBookings([]);
-      setSeatReservations([]);
       setNotifications([]);
       return;
     }
@@ -249,12 +245,6 @@ export function PassengerProvider({ children }: { children: React.ReactNode }) {
       (err) => console.warn('Bookings listener warning:', err.message)
     );
 
-    const unsubSeatReservations = onSnapshot(
-      query(collection(db, 'seatReservations'), where('status', '==', 'active'), limit(500)),
-      (snap) => setSeatReservations(snap.docs.map((d) => d.data() as SeatReservation)),
-      (err) => console.warn('Seat reservation listener warning:', err.message)
-    );
-
     const unsubNotifs = onSnapshot(
       query(collection(db, 'notifications'), where('recipientUid', '==', uid), limit(30)),
       (snap) => {
@@ -268,7 +258,6 @@ export function PassengerProvider({ children }: { children: React.ReactNode }) {
 
     return () => {
       unsubBookings();
-      unsubSeatReservations();
       unsubNotifs();
     };
   }, [authReady, uid]);
@@ -352,7 +341,6 @@ export function PassengerProvider({ children }: { children: React.ReactNode }) {
       refreshNearbyHubs,
       taxis,
       bookings,
-      seatReservations,
       notifications,
       platformConfig,
       dataLoading,

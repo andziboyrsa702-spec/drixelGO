@@ -3,6 +3,7 @@ import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
+import { HttpsError, onCall } from 'firebase-functions/v2/https';
 
 initializeApp();
 
@@ -140,5 +141,123 @@ export const expireStaleBookingRequests = onSchedule(
     if (expiredCount > 0) {
       logger.info('Expired stale DrixGO booking requests.', { expiredCount });
     }
+  }
+);
+
+
+/**
+ * Verify boarding PINs on a trusted server. The client is not permitted to
+ * directly move a booking into the onboard/in-progress state.
+ */
+export const confirmPassengerBoarding = onCall(
+  { region: REGION },
+  async (request) => {
+    const uid = request.auth?.uid;
+    if (!uid) throw new HttpsError('unauthenticated', 'Sign in as the assigned driver.');
+
+    const bookingId = safeText(request.data?.bookingId, 128);
+    const enteredPin = safeText(request.data?.enteredPin, 4);
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(bookingId) || !/^\\d{4}$/.test(enteredPin)) {
+      throw new HttpsError('invalid-argument', 'A booking ID and 4-digit boarding PIN are required.');
+    }
+
+    const bookingRef = db.collection('bookings').doc(bookingId);
+    const attemptsRef = db.collection('boardingPinAttempts').doc(bookingId);
+
+    const result = await db.runTransaction(async (transaction) => {
+      const bookingSnap = await transaction.get(bookingRef);
+      const attemptsSnap = await transaction.get(attemptsRef);
+      if (!bookingSnap.exists) {
+        throw new HttpsError('not-found', 'Booking not found.');
+      }
+
+      const booking = bookingSnap.data()!;
+      if (booking.driverUid !== uid) {
+        throw new HttpsError('permission-denied', 'Only the assigned driver can confirm boarding.');
+      }
+      if (!['accepted', 'arrived'].includes(booking.status)) {
+        throw new HttpsError('failed-precondition', 'This booking is not awaiting boarding.');
+      }
+
+      const attempts = attemptsSnap.exists ? Number(attemptsSnap.data()?.attempts || 0) : 0;
+      if (attempts >= 5) {
+        throw new HttpsError('resource-exhausted', 'Too many incorrect PIN attempts. Contact DrixGO support.');
+      }
+
+      if (enteredPin !== booking.boardingPin) {
+        transaction.set(attemptsRef, {
+          bookingId,
+          driverUid: uid,
+          attempts: attempts + 1,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+        return { success: false as const };
+      }
+
+      const taxiRef = db.collection('taxis').doc(booking.taxiId);
+      const taxiSnap = await transaction.get(taxiRef);
+      if (!taxiSnap.exists) {
+        throw new HttpsError('not-found', 'Registered vehicle not found.');
+      }
+
+      const taxi = taxiSnap.data()!;
+      if (taxi.driverUid !== uid || taxi.verificationStatus !== 'approved') {
+        throw new HttpsError('permission-denied', 'The assigned vehicle is not approved for this driver.');
+      }
+
+      const capacity = Number(taxi.capacity);
+      const occupied = Number(taxi.occupiedSeats);
+      const reserved = Math.max(0, Number(taxi.reservedSeats || 0));
+      const seats = Number(booking.seatsRequested);
+      if (!Number.isFinite(seats) || seats < 1 || occupied + seats > capacity) {
+        throw new HttpsError('failed-precondition', 'The vehicle does not have enough physical capacity.');
+      }
+      if (reserved > 0 && reserved < seats) {
+        throw new HttpsError('failed-precondition', 'Reserved seat count is inconsistent. Contact DrixGO support.');
+      }
+
+      const nextReserved = Math.max(0, reserved - seats);
+      const nextOccupied = occupied + seats;
+      const nextAvailable = capacity - nextOccupied;
+      const occupancyStatus =
+        nextAvailable <= 0 ? 'full' :
+        nextAvailable <= 2 ? 'almost_full' :
+        nextAvailable <= Math.ceil(capacity * 0.45) ? 'few_seats' : 'empty';
+
+      transaction.update(taxiRef, {
+        occupiedSeats: nextOccupied,
+        availableSeats: nextAvailable,
+        reservedSeats: nextReserved,
+        lastReservationBookingId: bookingId,
+        occupancyStatus,
+        acceptingRequests: Boolean(taxi.isOnline) && nextAvailable > nextReserved,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      transaction.update(bookingRef, {
+        status: 'in_progress',
+        boardingMethod: 'pin_verified',
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      transaction.delete(attemptsRef);
+
+      const notificationId = makeNotificationId('boarding', safeText(booking.passengerUid, 64));
+      transaction.set(db.collection('notifications').doc(notificationId), {
+        id: notificationId,
+        recipientUid: booking.passengerUid,
+        title: 'Boarding Confirmed — Trip Started',
+        body: `You are on board ${safeText(booking.registrationPlate, 20)} heading to ${safeText(booking.destinationAddress, 120)}.`,
+        type: 'boarding',
+        read: false,
+        bookingId,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+
+      return { success: true as const };
+    });
+
+    if (!result.success) {
+      throw new HttpsError('permission-denied', 'Incorrect boarding PIN. Ask the passenger to confirm the code.');
+    }
+    return { success: true };
   }
 );

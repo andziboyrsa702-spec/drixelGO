@@ -48,6 +48,13 @@ type AdminSection =
   | 'users'
   | 'settings';
 
+function getLicenceExpiryState(expiry: string): 'valid' | 'expired' | 'unknown' {
+  if (!expiry) return 'unknown';
+  const expiryDate = new Date(`${expiry}T23:59:59`);
+  if (Number.isNaN(expiryDate.getTime())) return 'unknown';
+  return expiryDate.getTime() < Date.now() ? 'expired' : 'valid';
+}
+
 export function AdminControl() {
   const {
     firebaseUser,
@@ -121,6 +128,10 @@ export function AdminControl() {
     const platformFeeZar = completed.reduce((acc, b) => acc + b.platformFeeZar, 0);
     const openIncidents = incidents.filter((i) => i.status !== 'resolved').length;
     const pendingDrivers = taxis.filter((t) => t.verificationStatus === 'pending').length;
+    const pendingDocuments = driverDocuments.filter((d) => d.reviewStatus === 'pending').length;
+    const expiredDocuments = driverDocuments.filter(
+      (d) => getLicenceExpiryState(d.licenceExpiry) === 'expired'
+    ).length;
 
     const occupancyByTaxi = onlineTaxis.map((t) => ({
       plate: t.registrationPlate,
@@ -139,9 +150,11 @@ export function AdminControl() {
       completedCount: completed.length,
       openIncidents,
       pendingDrivers,
+      pendingDocuments,
+      expiredDocuments,
       occupancyByTaxi,
     };
-  }, [taxis, bookings, incidents]);
+  }, [taxis, bookings, incidents, driverDocuments]);
 
   const filteredBookings = useMemo(() => {
     if (tripStatusFilter === 'all') return bookings;
@@ -418,10 +431,10 @@ export function AdminControl() {
               <div className="p-4 rounded-2xl bg-white border border-slate-200">
                 <div className="text-xs text-slate-500">Open Safety & KYC</div>
                 <div className="font-mono text-2xl font-bold text-zinc-900 tabular-nums mt-1">
-                  {metrics.openIncidents + metrics.pendingDrivers}
+                  {metrics.openIncidents + metrics.pendingDrivers + metrics.pendingDocuments}
                 </div>
                 <div className="text-[11px] text-slate-500 mt-1">
-                  {metrics.openIncidents} incidents · {metrics.pendingDrivers} pending vehicles
+                  {metrics.openIncidents} incidents · {metrics.pendingDrivers} pending vehicles · {metrics.pendingDocuments} pending docs · {metrics.expiredDocuments} expired licences
                 </div>
               </div>
             </div>
@@ -619,13 +632,27 @@ export function AdminControl() {
                           </div>
                         </td>
                         <td className="py-3 px-4 text-slate-600">{d.associationName}</td>
-                        <td className="py-3 px-4 font-mono tabular-nums text-slate-600">
-                          {d.licenceExpiry}
+                        <td className="py-3 px-4">
+                          <div className="font-mono tabular-nums text-slate-700">
+                            {d.licenceExpiry || 'Not provided'}
+                          </div>
+                          {getLicenceExpiryState(d.licenceExpiry) === 'expired' && (
+                            <div className="mt-1 text-[10px] font-bold uppercase tracking-wide text-red-700">
+                              Expired
+                            </div>
+                          )}
+                          {getLicenceExpiryState(d.licenceExpiry) === 'unknown' && (
+                            <div className="mt-1 text-[10px] font-bold uppercase tracking-wide text-amber-700">
+                              Check date
+                            </div>
+                          )}
                         </td>
                         <td className="py-3 px-4 capitalize font-semibold">{d.reviewStatus}</td>
                         <td className="py-3 px-4 text-right space-x-1.5">
                           <button
                             type="button"
+                            disabled={busy !== null || d.reviewStatus === 'verified' || getLicenceExpiryState(d.licenceExpiry) !== 'valid'}
+                            title={getLicenceExpiryState(d.licenceExpiry) === 'valid' ? 'Verify valid licence' : 'A valid future expiry date is required before verification'}
                             onClick={() =>
                               void runAdminTask(
                                 `doc_ok_${d.id}`,
@@ -640,7 +667,7 @@ export function AdminControl() {
                                 `Verified PrDP ${d.pdpNumber}.`
                               )
                             }
-                            className="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-700"
+                            className="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed"
                           >
                             Verify
                           </button>

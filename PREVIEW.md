@@ -21,7 +21,7 @@ Install:
 
 In Android Studio, open **Tools → Device Manager**, create a virtual phone (a recent Pixel profile is fine), and start it.
 
-On Windows, Android Studio normally installs the SDK under `%LOCALAPPDATA%\Android\Sdk`. Make sure `ANDROID_HOME` points to that SDK directory and that the SDK `platform-tools` directory is on your PATH.
+On Windows, Android Studio normally installs the SDK under `%LOCALAPPDATA%\\Android\\Sdk`. Make sure `ANDROID_HOME` points to that SDK directory and that the SDK `platform-tools` directory is on your PATH.
 
 ## 2. Get the preview branch
 
@@ -109,7 +109,7 @@ The first cloud run will link each app to a separate Expo project under the Expo
 
 1. Open the repository's **Actions** tab.
 2. Select **DrixGO Android cloud APKs**.
-3. Choose **Run workflow**, select the `feat/local-android-preview` branch, and start it.
+3. Choose **Run workflow**, select the `feat/local-android-preview` branch, and start it. A new push to this branch also triggers the workflow automatically.
 4. Open the workflow run. Each EAS build prints a link to its build page. When each build finishes, download the APK from that Expo build page.
 
 The workflow builds both Passenger and Driver. The generated APKs are internal preview builds, not Play Store releases. The GitHub workflow uses a repository secret for authentication and does not expose the token in source code.

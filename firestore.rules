@@ -72,7 +72,7 @@ service cloud.firestore {
         && isStringBounded(data.displayName, 1, 80)
         && isStringBounded(data.email, 0, 120)
         && isStringBounded(data.phone, 0, 24)
-        && data.role in ['passenger', 'driver', 'admin']
+        && data.role in ['passenger', 'driver', 'operator', 'admin']
         && data.status in ['active', 'suspended']
         && data.rating is number && data.rating >= 0 && data.rating <= 5
         && data.totalTrips is number && data.totalTrips >= 0 && data.totalTrips <= 100000
@@ -159,7 +159,7 @@ service cloud.firestore {
           'isOnline', 'acceptingRequests', 'verificationStatus',
           'routeId', 'routeName', 'destinationName', 'fareZar',
           'lat', 'lng', 'heading', 'currentRankId', 'createdAt', 'updatedAt',
-          'reservedSeats', 'lastSeatMutationBookingId', 'vehiclePhotoUrl'
+          'reservedSeats', 'lastSeatMutationBookingId', 'vehiclePhotoUrl', 'operatorUid', 'operatorName'
         ])
         && isValidId(data.id)
         && isValidId(data.driverUid)
@@ -169,6 +169,8 @@ service cloud.firestore {
         && isStringBounded(data.registrationPlate, 4, 20)
         && isStringBounded(data.vehicleModel, 3, 80)
         && (!data.keys().hasAny(['vehiclePhotoUrl']) || isStringBounded(data.vehiclePhotoUrl, 0, 1000))
+        && (!data.keys().hasAny(['operatorUid']) || data.operatorUid == '' || isValidId(data.operatorUid))
+        && (!data.keys().hasAny(['operatorName']) || isStringBounded(data.operatorName, 0, 80))
         && data.vehicleYear is number && data.vehicleYear >= 2000 && data.vehicleYear <= 2030
         && data.capacity is number && data.capacity >= 4 && data.capacity <= 30
         && data.occupiedSeats is number && data.occupiedSeats >= 0 && data.occupiedSeats <= data.capacity
@@ -456,10 +458,12 @@ service cloud.firestore {
       allow get: if isValidId(taxiId) && (
         resource.data.verificationStatus == 'approved'
         || (isSignedIn() && resource.data.driverUid == request.auth.uid)
+        || (isSignedIn() && resource.data.operatorUid == request.auth.uid)
         || isAdmin()
       );
       allow list: if resource.data.verificationStatus == 'approved'
         || (isSignedIn() && resource.data.driverUid == request.auth.uid)
+        || (isSignedIn() && resource.data.operatorUid == request.auth.uid)
         || isAdmin();
 
       allow create: if isVerifiedUser()

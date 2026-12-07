@@ -1,6 +1,6 @@
 import type { Timestamp } from 'firebase/firestore';
 
-export type UserRole = 'passenger' | 'driver' | 'admin';
+export type UserRole = 'passenger' | 'driver' | 'operator' | 'admin';
 export type AccountStatus = 'active' | 'suspended';
 export type OccupancyStatus = 'empty' | 'few_seats' | 'almost_full' | 'full';
 export type VerificationStatus = 'pending' | 'approved' | 'rejected' | 'suspended';
@@ -83,6 +83,8 @@ export interface TaxiVehicle {
   registrationPlate: string;
   vehicleModel: string;
   vehiclePhotoUrl?: string;
+  operatorUid?: string;
+  operatorName?: string;
   vehicleYear: number;
   capacity: number;
   occupiedSeats: number;

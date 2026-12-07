@@ -1131,6 +1131,42 @@ export async function adminSaveRank(
   }
 }
 
+export async function adminAssignTaxiToOperator(
+  taxiId: string,
+  operatorUid: string | null,
+  actorUid: string,
+  actorEmail: string,
+): Promise<void> {
+  const path = `taxis/${taxiId}`;
+  try {
+    let operatorName = '';
+    if (operatorUid) {
+      const operatorSnap = await getDoc(doc(db, 'users', operatorUid));
+      if (!operatorSnap.exists()) throw new Error('Operator account not found.');
+      const operator = operatorSnap.data() as UserProfile;
+      if (operator.role !== 'operator' || operator.status !== 'active') {
+        throw new Error('Only active operator accounts can be assigned to a fleet.');
+      }
+      operatorName = operator.displayName;
+    }
+    await updateDoc(doc(db, 'taxis', taxiId), {
+      operatorUid: operatorUid || '',
+      operatorName,
+      updatedAt: serverTimestamp(),
+    });
+    await writeAuditLog({
+      actorUid,
+      actorEmail,
+      action: 'TAXI_OPERATOR_ASSIGNED',
+      targetType: 'taxi',
+      targetId: taxiId,
+      summary: operatorUid ? `Assigned taxi ${taxiId} to operator ${operatorName}.` : `Removed operator assignment from taxi ${taxiId}.`,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function adminUpdateUserStatusOrRole(
   targetUid: string,
   updates: { status?: 'active' | 'suspended'; role?: UserRole },

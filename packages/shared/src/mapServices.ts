@@ -178,13 +178,6 @@ export async function detectNearbyTransitHubs(
 (
   node["amenity"="taxi"](around:${safeRadius},${center.lat},${center.lng});
   way["amenity"="taxi"](around:${safeRadius},${center.lat},${center.lng});
-  node["amenity"="bus_station"](around:${safeRadius},${center.lat},${center.lng});
-  way["amenity"="bus_station"](around:${safeRadius},${center.lat},${center.lng});
-  node["public_transport"="station"](around:${safeRadius},${center.lat},${center.lng});
-  way["public_transport"="station"](around:${safeRadius},${center.lat},${center.lng});
-  node["railway"="station"](around:${safeRadius},${center.lat},${center.lng});
-  node["name"~"Taxi Rank|Bus Station|Transit|Terminus",i](around:${safeRadius},${center.lat},${center.lng});
-  way["name"~"Taxi Rank|Bus Station|Transit|Terminus",i](around:${safeRadius},${center.lat},${center.lng});
 );
 out center 40;`;
 
@@ -225,18 +218,9 @@ out center 40;`;
 
         const tags = el.tags ?? {};
         const rawName = (tags.name || tags['name:en'] || tags.operator || '').trim();
-        const isTaxi =
-          tags.amenity === 'taxi' || /taxi|rank/i.test(rawName);
-        const isBusStation =
-          tags.amenity === 'bus_station' ||
-          tags.public_transport === 'station' ||
-          tags.railway === 'station' ||
-          /bus|station|terminus/i.test(rawName);
-        const kind: DetectedTransitHub['kind'] = isTaxi
-          ? 'taxi_rank'
-          : isBusStation
-            ? 'bus_station'
-            : 'transit_stop';
+        // Name-only matches can incorrectly surface streets as taxi ranks.
+        if (tags.amenity !== 'taxi') continue;
+        const kind: DetectedTransitHub['kind'] = 'taxi_rank';
 
         const fallbackLabel =
           kind === 'taxi_rank'
@@ -275,22 +259,19 @@ out center 40;`;
     }
   }
 
-  // Fallback: Nominatim bounded search for taxi ranks & bus stations near user's GPS
+  // Strict fallback: don't turn nearby streets into rank records by name alone.
   if (hubs.length < 3) {
     try {
-      const [rankHits, busHits] = await Promise.all([
-        searchMapPlaces('taxi rank', center),
-        searchMapPlaces('bus station', center),
-      ]);
-      for (const p of [...rankHits, ...busHits]) {
+      const rankHits = await searchMapPlaces('taxi rank', center);
+      for (const p of rankHits) {
+        if (!/taxi rank|taxi interchange|taxi terminus/i.test(p.name)) continue;
         const dedupeKey = `${p.name.toLowerCase()}_${p.lat.toFixed(3)}_${p.lng.toFixed(3)}`;
         if (seen.has(dedupeKey)) continue;
         seen.add(dedupeKey);
-        const isTaxi = /taxi|rank/i.test(p.name) || /taxi|rank/i.test(p.address);
         hubs.push({
           id: `nom_${p.id}`,
           name: p.name,
-          kind: isTaxi ? 'taxi_rank' : 'bus_station',
+          kind: 'taxi_rank',
           address: p.address,
           lat: p.lat,
           lng: p.lng,

@@ -13,6 +13,7 @@ import {
 import { db, handleFirestoreError, OperationType } from './firebase.ts';
 import {
   BoardingMethod,
+  DriverDocument,
   computeOccupancyStatus,
   IncidentCategory,
   IncidentSeverity,

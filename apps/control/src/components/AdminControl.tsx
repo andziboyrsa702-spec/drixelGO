@@ -25,6 +25,7 @@ import {
 import { useControl } from '../context/ControlContext.tsx';
 import {
   adminDeleteTaxi,
+  adminMigrateSeatReservations,
   adminAssignTaxiToOperator,
   adminMigrateLegacyDriverDocuments,
   adminPurgeLegacyDemoData,
@@ -479,9 +480,29 @@ export function AdminControl() {
           <div className="space-y-6">
             <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
               <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-                <h2 className="font-display text-base font-bold text-zinc-900">
-                  Registered Minibus Fleet ({taxis.length})
-                </h2>
+                <div>
+                  <h2 className="font-display text-base font-bold text-zinc-900">
+                    Registered Minibus Fleet ({taxis.length})
+                  </h2>
+                  <p className="mt-1 text-[11px] text-slate-500">Seat reservations include requested, accepted and arrived bookings</p>
+                </div>
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() =>
+                    void runAdminTask(
+                      'migrate_seats',
+                      async () => {
+                        const count = await adminMigrateSeatReservations(actorUid, actorEmail);
+                        setBanner({ type: 'ok', msg: `Recalculated seat reservations for ${count} vehicles.` });
+                      },
+                      'Seat reservation counters recalculated.',
+                    )
+                  }
+                  className="rounded-lg border border-slate-200 px-3 py-2 text-[11px] font-bold hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Recalculate seat holds
+                </button>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">

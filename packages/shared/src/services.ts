@@ -918,6 +918,70 @@ export async function reportIncidentOrSos(params: {
 // ADMIN CONTROL OPERATIONS
 // ============================================================================
 
+/**
+ * Rebuilds reserved-seat counters from the active, unboarded bookings.
+ * Run during a maintenance window: acceptingRequests is paused while each
+ * taxi's booking total is recalculated, then its prior availability is restored.
+ */
+export async function adminMigrateSeatReservations(
+  actorUid: string,
+  actorEmail: string,
+): Promise<number> {
+  const taxiSnapshot = await getDocs(collection(db, 'taxis'));
+  let migrated = 0;
+  for (const taxiDoc of taxiSnapshot.docs) {
+    const taxiRef = doc(db, 'taxis', taxiDoc.id);
+    const original = taxiDoc.data() as TaxiVehicle;
+    const wasAccepting = original.isOnline && original.acceptingRequests;
+    try {
+      await updateDoc(taxiRef, {
+        acceptingRequests: false,
+        updatedAt: serverTimestamp(),
+      });
+      const activeBookings = await getDocs(query(
+        collection(db, 'bookings'),
+        where('taxiId', '==', taxiDoc.id),
+        where('status', 'in', ['requested', 'accepted', 'arrived']),
+      ));
+      const reservedSeats = activeBookings.docs.reduce(
+        (total, booking) => total + Math.max(0, Number((booking.data() as SeatBooking).seatsRequested) || 0),
+        0,
+      );
+      await runTransaction(db, async (tx) => {
+        const fresh = await tx.get(taxiRef);
+        if (!fresh.exists()) return;
+        const taxi = fresh.data() as TaxiVehicle;
+        if (reservedSeats + taxi.occupiedSeats > taxi.capacity) {
+          throw new Error(`Active bookings exceed capacity for ${taxi.registrationPlate}. Review those bookings before reopening requests.`);
+        }
+        const availableSeats = taxi.capacity - taxi.occupiedSeats - reservedSeats;
+        tx.update(taxiRef, {
+          reservedSeats,
+          availableSeats,
+          acceptingRequests: wasAccepting && availableSeats > 0,
+          updatedAt: serverTimestamp(),
+        });
+      });
+      migrated += 1;
+    } catch (error) {
+      await updateDoc(taxiRef, {
+        acceptingRequests: wasAccepting,
+        updatedAt: serverTimestamp(),
+      }).catch(() => undefined);
+      throw error;
+    }
+  }
+  await writeAuditLog({
+    actorUid,
+    actorEmail,
+    action: 'SEAT_RESERVATIONS_MIGRATED',
+    targetType: 'platform',
+    targetId: 'taxis',
+    summary: `Recalculated reserved seat counters for ${migrated} taxi record(s).`,
+  });
+  return migrated;
+}
+
 export async function adminUpdateTaxiVerification(
   taxiId: string,
   verificationStatus: VerificationStatus,

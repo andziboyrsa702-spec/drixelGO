@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
+import * as ImagePicker from 'expo-image-picker';
 import {
   ActivityIndicator,
+  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -8,7 +10,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { registerDriverVehicleAndDocs, reverseGeocodePoint } from '@drixgo/shared';
+import { registerDriverVehicleAndDocs, reverseGeocodePoint, uploadVehiclePhotoAndAttach } from '@drixgo/shared';
 import { useDriver } from '../context/DriverContext';
 import { COLORS } from '../theme';
 
@@ -33,6 +35,7 @@ export function VehicleScreen() {
   const [permitRef, setPermitRef] = useState('');
   const [association, setAssociation] = useState('');
   const [expiry, setExpiry] = useState('');
+  const [vehiclePhotoUri, setVehiclePhotoUri] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
@@ -50,7 +53,26 @@ export function VehicleScreen() {
     );
   }
 
+  const pickVehiclePhoto = async () => {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      setMsg({ type: 'err', text: 'Allow photo-library access to upload your vehicle photo.' });
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      allowsEditing: true,
+      aspect: [4, 3],
+      quality: 0.8,
+    });
+    if (!result.canceled && result.assets[0]?.uri) setVehiclePhotoUri(result.assets[0].uri);
+  };
+
   const handleRegister = async () => {
+    if (!vehiclePhotoUri) {
+      setMsg({ type: 'err', text: 'Choose a clear photo of the actual vehicle before submitting for verification.' });
+      return;
+    }
     if (plate.trim().length < 4 || model.trim().length < 3) {
       setMsg({ type: 'err', text: 'Enter your vehicle registration plate and model.' });
       return;
@@ -75,7 +97,7 @@ export function VehicleScreen() {
         lat: driverLocation.lat,
         lng: driverLocation.lng,
       });
-      await registerDriverVehicleAndDocs({
+      const taxiId = await registerDriverVehicleAndDocs({
         driverUid: firebaseUser.uid,
         driverName: userProfile?.displayName || firebaseUser.displayName || 'Driver',
         registrationPlate: plate.trim(),
@@ -95,6 +117,12 @@ export function VehicleScreen() {
         licenceExpiry: expiry.trim(),
         isAdminAutoApprove: isAdmin,
       });
+      await uploadVehiclePhotoAndAttach({
+        driverUid: firebaseUser.uid,
+        taxiId,
+        localUri: vehiclePhotoUri,
+      });
+      setVehiclePhotoUri(null);
       setPlate('');
       setModel('');
       setPdpNumber('');
@@ -218,6 +246,18 @@ export function VehicleScreen() {
             />
           </View>
         </View>
+
+        <Text style={styles.label}>Actual Vehicle Photo (required)</Text>
+        {vehiclePhotoUri ? (
+          <Image source={{ uri: vehiclePhotoUri }} style={{ width: '100%', height: 170, borderRadius: 12, marginBottom: 8 }} resizeMode="cover" />
+        ) : (
+          <View style={{ padding: 18, borderRadius: 12, borderWidth: 1, borderColor: COLORS.slate200, backgroundColor: COLORS.slate50 }}>
+            <Text style={styles.helper}>Upload a clear, recent photo showing the registered vehicle.</Text>
+          </View>
+        )}
+        <Pressable onPress={pickVehiclePhoto} style={[styles.primaryBtn, { marginBottom: 12 }]}>
+          <Text style={styles.primaryBtnText}>{vehiclePhotoUri ? 'Choose a different photo' : 'Choose vehicle photo'}</Text>
+        </Pressable>
 
         <Text style={styles.label}>Driver Licence Code</Text>
         <TextInput

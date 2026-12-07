@@ -133,6 +133,16 @@ test('profile photo uploads are owner-scoped, image-only and size-limited', asyn
   await uploadBytes(ownerRef, bytes, { contentType: 'image/jpeg' });
   await deleteObject(ownerRef);
 
+  const vehiclePhotoRef = ref(storage, `vehiclePhotos/${uid}/taxi-test/front.jpg`);
+  await uploadBytes(vehiclePhotoRef, bytes, { contentType: 'image/jpeg' });
+  await deleteObject(vehiclePhotoRef);
+
+  const otherVehiclePhotoRef = ref(storage, 'vehiclePhotos/not-the-owner/taxi-test/front.jpg');
+  await assert.rejects(
+    uploadBytes(otherVehiclePhotoRef, bytes, { contentType: 'image/jpeg' }),
+    /unauthorized|permission/i,
+  );
+
   const otherUserRef = ref(storage, 'userPhotos/not-the-owner/avatar-1790000000000.jpg');
   await assert.rejects(
     uploadBytes(otherUserRef, bytes, { contentType: 'image/jpeg' }),

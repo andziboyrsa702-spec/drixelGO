@@ -84,7 +84,7 @@ export function VehicleScreen() {
       !licenceCodes.includes(licenceCode.trim().toUpperCase()) ||
       pdpNumber.trim().length < 2 ||
       permitRef.trim().length < 2 ||
-      !/^\\d{4}-\\d{2}-\\d{2}$/.test(expiry.trim()) || Number.isNaN(Date.parse(expiry.trim())) || new Date(expiry.trim()).getTime() < Date.now()
+      !/^\d{4}-\d{2}-\d{2}$/.test(expiry.trim()) || Number.isNaN(Date.parse(expiry.trim())) || new Date(expiry.trim()).getTime() < Date.now()
     ) {
       setMsg({
         type: 'err',
@@ -168,7 +168,7 @@ export function VehicleScreen() {
                   </Text>
                   {kyc && (
                     <Text style={styles.sub}>
-                      PrDP: {kyc.pdpNumber} · Permit: {kyc.operatingPermitRef}
+                      PrDP: {kyc.pdpNumber} · Permit: {kyc.operatingPermitRef} · Expiry: {kyc.licenceExpiry} · Status: {kyc.reviewStatus.toUpperCase()}
                     </Text>
                   )}
                 </View>
@@ -271,13 +271,7 @@ export function VehicleScreen() {
         </>}
         {kycStep === 2 && <>
         <Text style={styles.label}>Driver Licence Code</Text>
-        <TextInput
-          style={styles.input}
-          value={licenceCode}
-          onChangeText={setLicenceCode}
-          placeholder="e.g. Code C1 / EB"
-        />
-
+        <View style={styles.codeChoices}>{licenceCodes.map((code) => <Pressable key={code} onPress={() => setLicenceCode(code)} style={[styles.codeChoice, licenceCode === code && styles.codeChoiceActive]}><Text style={[styles.codeChoiceText, licenceCode === code && styles.codeChoiceTextActive]}>{code}</Text></Pressable>)}</View>
         <Text style={styles.label}>PrDP Number</Text>
         <TextInput
           style={styles.input}
@@ -332,7 +326,7 @@ export function VehicleScreen() {
           {kycStep<3?<Pressable onPress={()=>{
             if(kycStep===0&&(plate.trim().length<4||model.trim().length<3||Number(capacity)<4||Number(capacity)>30||Number(baseFare)<=0)){setMsg({type:'err',text:'Check the plate, model, seat capacity (4–30) and fare before continuing.'});return;}
             if(kycStep===1&&!vehiclePhotoUri){setMsg({type:'err',text:'Add a clear vehicle photo before continuing.'});return;}
-            if(kycStep===2&&(!licenceCodes.includes(licenceCode.toUpperCase())||!pdpNumber.trim()||!permitRef.trim()||!/^\\d{4}-\\d{2}-\\d{2}$/.test(expiry.trim()))){setMsg({type:'err',text:'Complete the licence code, PrDP, permit and YYYY-MM-DD expiry date.'});return;}
+            if(kycStep===2&&(!licenceCodes.includes(licenceCode.toUpperCase())||!pdpNumber.trim()||!permitRef.trim()||!/^\d{4}-\d{2}-\d{2}$/.test(expiry.trim()))){setMsg({type:'err',text:'Complete the licence code, PrDP, permit and YYYY-MM-DD expiry date.'});return;}
             setMsg(null);setKycStep(v=>Math.min(3,v+1));
           }} style={styles.submitBtn}><Text style={styles.submitText}>Continue</Text></Pressable>:<Pressable disabled={busy} onPress={()=>void handleRegister()} style={styles.submitBtn}>{busy?<ActivityIndicator color="#fff"/>:<Text style={styles.submitText}>Submit for review</Text>}</Pressable>}
         </View>

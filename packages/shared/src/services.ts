@@ -101,6 +101,30 @@ export async function updateUserPhoneAndName(
   }
 }
 
+/** Upload a private account avatar and publish only its authenticated download URL. */
+export async function uploadUserAvatar(uid: string, localUri: string): Promise<string> {
+  const user = getActiveAuth().currentUser;
+  if (!user || user.uid !== uid) throw new Error('Sign in as the account owner before uploading a profile photo.');
+  if (!localUri.trim()) throw new Error('Choose a profile photo first.');
+  const response = await fetch(localUri);
+  if (!response.ok) throw new Error('Could not read the selected profile photo.');
+  const blob = await response.blob();
+  const contentType = blob.type || 'image/jpeg';
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(contentType)) throw new Error('Profile photos must be JPG, PNG, or WebP.');
+  if (blob.size <= 0 || blob.size > 5 * 1024 * 1024) throw new Error('Profile photos must be smaller than 5 MB.');
+  const extension = contentType === 'image/png' ? 'png' : contentType === 'image/webp' ? 'webp' : 'jpg';
+  const objectRef = storageRef(storage, `userPhotos/${uid}/avatar-${Date.now()}.${extension}`);
+  await uploadBytes(objectRef, blob, { contentType });
+  const photoUrl = await getDownloadURL(objectRef);
+  try {
+    await updateDoc(doc(db, 'users', uid), { avatarUrl: photoUrl, updatedAt: serverTimestamp() });
+    return photoUrl;
+  } catch (error) {
+    await deleteObject(objectRef).catch(() => undefined);
+    handleFirestoreError(error, OperationType.UPDATE, `users/${uid}`);
+  }
+}
+
 export async function writeAuditLog(params: {
   actorUid: string;
   actorEmail: string;

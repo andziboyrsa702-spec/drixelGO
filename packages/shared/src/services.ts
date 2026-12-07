@@ -1,11 +1,14 @@
 import {
+  collection,
   deleteDoc,
   doc,
   getDoc,
+  query,
   runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase.ts';
 import {
@@ -168,6 +171,23 @@ export async function requestTaxiSeat(params: {
 }): Promise<SeatBooking> {
   const bookingId = sanitizeId('bk');
   const seats = Math.max(1, Math.min(4, Math.round(params.seatsRequested)));
+  if (
+    (params.paymentMethod === 'cash' && !params.config.cashEnabled) ||
+    (params.paymentMethod === 'card' && !params.config.cardEnabled) ||
+    (params.paymentMethod === 'digital_wallet' && !params.config.digitalWalletEnabled)
+  ) {
+    throw new Error('This payment method is currently unavailable.');
+  }
+  if (
+    !Number.isFinite(params.config.commissionPercent) ||
+    params.config.commissionPercent < 0 ||
+    params.config.commissionPercent > 40 ||
+    !Number.isFinite(params.config.requestExpirySeconds) ||
+    params.config.requestExpirySeconds < 30 ||
+    params.config.requestExpirySeconds > 300
+  ) {
+    throw new Error('Booking configuration is invalid. Please refresh and try again.');
+  }
 
   try {
     const createdBooking = await runTransaction(db, async (tx) => {
@@ -293,12 +313,32 @@ export async function driverRespondToBooking(
         if (taxi.driverUid !== booking.driverUid) {
           throw new Error('This request is not assigned to this driver.');
         }
-        if (taxi.availableSeats < booking.seatsRequested) {
+
+        // Count already accepted reservations and serialize competing acceptances
+        // through the taxi document so two drivers/actions cannot over-allocate seats.
+        const assignedBookings = await tx.get(
+          query(collection(db, 'bookings'), where('driverUid', '==', booking.driverUid))
+        );
+        const reservedSeats = assignedBookings.docs.reduce((total, item) => {
+          const other = item.data() as SeatBooking;
+          if (
+            other.id !== booking.id &&
+            other.taxiId === taxi.id &&
+            ['accepted', 'arrived'].includes(other.status)
+          ) {
+            return total + other.seatsRequested;
+          }
+          return total;
+        }, 0);
+        const availableForAcceptance = taxi.availableSeats - reservedSeats;
+        if (availableForAcceptance < booking.seatsRequested) {
           throw new Error(
-            `Cannot accept: only ${taxi.availableSeats} seat(s) remaining on ${taxi.registrationPlate}.`
+            `Cannot accept: only ${Math.max(0, availableForAcceptance)} unreserved seat(s) remaining on ${taxi.registrationPlate}.`
           );
         }
 
+        // Writing the taxi document creates a transaction conflict for concurrent accepts.
+        tx.update(taxiRef, { updatedAt: serverTimestamp() });
         tx.update(bookingRef, {
           status: 'accepted',
           cancelReason: '',
@@ -627,8 +667,12 @@ export async function updateTaxiLocationAndRoute(
 
 function isValidIsoExpiryDate(value: string): boolean {
   if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false;
-  const parsed = new Date(`${value}T00:00:00.000Z`);
-  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+  const parsed = new Date(`${value}T23:59:59.999Z`);
+  return (
+    !Number.isNaN(parsed.getTime()) &&
+    parsed.toISOString().slice(0, 10) === value &&
+    parsed.getTime() >= Date.now()
+  );
 }
 
 export async function registerDriverVehicleAndDocs(params: {

@@ -198,18 +198,19 @@ service cloud.firestore {
 
     function isValidDriverDocument(data) {
       return data.keys().hasAll([
-          'id', 'driverUid', 'taxiId', 'licenceCode', 'pdpNumber',
+          'id', 'driverUid', 'taxiId', 'driverAge', 'licenceCode', 'pdpNumber',
           'operatingPermitRef', 'associationName', 'licenceExpiry',
           'reviewStatus', 'reviewNotes', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'id', 'driverUid', 'taxiId', 'licenceCode', 'pdpNumber',
+          'id', 'driverUid', 'taxiId', 'driverAge', 'licenceCode', 'pdpNumber',
           'operatingPermitRef', 'associationName', 'licenceExpiry',
           'reviewStatus', 'reviewNotes', 'licenceExpiryAt', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
         && isValidId(data.driverUid)
         && isStringBounded(data.taxiId, 0, 64)
+        && data.driverAge is int && data.driverAge >= 18 && data.driverAge <= 100
         && isStringBounded(data.licenceCode, 2, 40)
         && isStringBounded(data.pdpNumber, 2, 40)
         && isStringBounded(data.operatingPermitRef, 2, 60)

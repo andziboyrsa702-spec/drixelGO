@@ -25,6 +25,8 @@ jobs:
           cache: npm
       - name: Install locked dependencies
         run: npm ci
+      - name: Validate Firestore and Storage security rules
+        run: npx --yes firebase-tools@14 emulators:exec --only firestore,storage --project demo-drixgo "echo Security rules compiled"
       - name: Install and build Cloud Functions
         run: npm --prefix functions ci && npm --prefix functions run build
       - name: Type-check shared package

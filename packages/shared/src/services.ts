@@ -117,7 +117,15 @@ export async function uploadUserAvatar(uid: string, localUri: string): Promise<s
   await uploadBytes(objectRef, blob, { contentType });
   const photoUrl = await getDownloadURL(objectRef);
   try {
-    await updateDoc(doc(db, 'users', uid), { avatarUrl: photoUrl, updatedAt: serverTimestamp() });
+    const userRef = doc(db, 'users', uid);
+    const profileSnap = await getDoc(userRef);
+    await updateDoc(userRef, { avatarUrl: photoUrl, updatedAt: serverTimestamp() });
+    if (profileSnap.data()?.role === 'driver') {
+      const taxis = await getDocs(query(collection(db, 'taxis'), where('driverUid', '==', uid)));
+      await Promise.all(taxis.docs.map((taxiDoc) =>
+        updateDoc(taxiDoc.ref, { driverAvatar: photoUrl, updatedAt: serverTimestamp() })
+      ));
+    }
     return photoUrl;
   } catch (error) {
     await deleteObject(objectRef).catch(() => undefined);

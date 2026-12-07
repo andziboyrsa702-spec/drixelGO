@@ -139,6 +139,10 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function taxiReservedSeats(data) {
+      return data.keys().hasAny(['reservedSeats']) ? data.reservedSeats : 0;
+    }
+
     function isValidTaxi(data) {
       return data.keys().hasAll([
           'id', 'driverUid', 'driverName', 'driverAvatar', 'driverRating',
@@ -154,7 +158,8 @@ service cloud.firestore {
           'capacity', 'occupiedSeats', 'availableSeats', 'occupancyStatus',
           'isOnline', 'acceptingRequests', 'verificationStatus',
           'routeId', 'routeName', 'destinationName', 'fareZar',
-          'lat', 'lng', 'heading', 'currentRankId', 'createdAt', 'updatedAt'
+          'lat', 'lng', 'heading', 'currentRankId', 'createdAt', 'updatedAt',
+          'reservedSeats', 'lastSeatMutationBookingId'
         ])
         && isValidId(data.id)
         && isValidId(data.driverUid)
@@ -166,7 +171,12 @@ service cloud.firestore {
         && data.vehicleYear is number && data.vehicleYear >= 2000 && data.vehicleYear <= 2030
         && data.capacity is number && data.capacity >= 4 && data.capacity <= 30
         && data.occupiedSeats is number && data.occupiedSeats >= 0 && data.occupiedSeats <= data.capacity
-        && data.availableSeats is number && data.availableSeats == (data.capacity - data.occupiedSeats)
+        && taxiReservedSeats(data) is number
+        && taxiReservedSeats(data) >= 0
+        && data.occupiedSeats + taxiReservedSeats(data) <= data.capacity
+        && data.availableSeats is number
+        && data.availableSeats == (data.capacity - data.occupiedSeats - taxiReservedSeats(data))
+        && (!data.keys().hasAny(['lastSeatMutationBookingId']) || isValidId(data.lastSeatMutationBookingId))
         && data.occupancyStatus in ['empty', 'few_seats', 'almost_full', 'full']
         && data.isOnline is bool
         && data.acceptingRequests is bool
@@ -485,11 +495,39 @@ service cloud.firestore {
               && get(/databases/$(database)/documents/driverDocuments/$(taxiId)).data.licenceExpiryAt >= request.time
             ))
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'capacity', 'occupiedSeats', 'availableSeats', 'occupancyStatus',
+              'capacity', 'occupiedSeats', 'reservedSeats', 'availableSeats', 'occupancyStatus',
               'isOnline', 'acceptingRequests', 'routeId', 'routeName',
               'destinationName', 'fareZar', 'lat', 'lng', 'heading',
-              'currentRankId', 'updatedAt'
+              'currentRankId', 'lastSeatMutationBookingId', 'updatedAt'
             ])
+          )
+          || (
+            isSignedIn()
+            && incoming().driverUid == existing().driverUid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'reservedSeats', 'availableSeats', 'acceptingRequests',
+              'lastSeatMutationBookingId', 'updatedAt'
+            ])
+            && existsAfter(/databases/$(database)/documents/bookings/$(incoming().lastSeatMutationBookingId))
+            && getAfter(/databases/$(database)/documents/bookings/$(incoming().lastSeatMutationBookingId)).data.passengerUid == request.auth.uid
+            && getAfter(/databases/$(database)/documents/bookings/$(incoming().lastSeatMutationBookingId)).data.taxiId == taxiId
+            && getAfter(/databases/$(database)/documents/bookings/$(incoming().lastSeatMutationBookingId)).data.status == 'requested'
+            && incoming().reservedSeats == taxiReservedSeats(existing()) + getAfter(/databases/$(database)/documents/bookings/$(incoming().lastSeatMutationBookingId)).data.seatsRequested
+            && incoming().availableSeats == incoming().capacity - incoming().occupiedSeats - incoming().reservedSeats
+          )
+          || (
+            isSignedIn()
+            && incoming().driverUid == existing().driverUid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'reservedSeats', 'availableSeats', 'acceptingRequests',
+              'lastSeatMutationBookingId', 'updatedAt'
+            ])
+            && existsAfter(/databases/$(database)/documents/bookings/$(incoming().lastSeatMutationBookingId))
+            && getAfter(/databases/$(database)/documents/bookings/$(incoming().lastSeatMutationBookingId)).data.passengerUid == request.auth.uid
+            && getAfter(/databases/$(database)/documents/bookings/$(incoming().lastSeatMutationBookingId)).data.taxiId == taxiId
+            && getAfter(/databases/$(database)/documents/bookings/$(incoming().lastSeatMutationBookingId)).data.status == 'cancelled'
+            && incoming().reservedSeats == taxiReservedSeats(existing()) - getAfter(/databases/$(database)/documents/bookings/$(incoming().lastSeatMutationBookingId)).data.seatsRequested
+            && incoming().availableSeats == incoming().capacity - incoming().occupiedSeats - incoming().reservedSeats
           )
         );
 
@@ -577,6 +615,13 @@ service cloud.firestore {
             && get(/databases/$(database)/documents/taxis/$(incoming().taxiId)).data.isOnline == true
             && get(/databases/$(database)/documents/taxis/$(incoming().taxiId)).data.acceptingRequests == true
             && get(/databases/$(database)/documents/taxis/$(incoming().taxiId)).data.availableSeats >= incoming().seatsRequested
+            && existsAfter(/databases/$(database)/documents/taxis/$(incoming().taxiId))
+            && taxiReservedSeats(getAfter(/databases/$(database)/documents/taxis/$(incoming().taxiId)).data)
+              == taxiReservedSeats(get(/databases/$(database)/documents/taxis/$(incoming().taxiId)).data) + incoming().seatsRequested
+            && getAfter(/databases/$(database)/documents/taxis/$(incoming().taxiId)).data.availableSeats
+              == getAfter(/databases/$(database)/documents/taxis/$(incoming().taxiId)).data.capacity
+                - getAfter(/databases/$(database)/documents/taxis/$(incoming().taxiId)).data.occupiedSeats
+                - taxiReservedSeats(getAfter(/databases/$(database)/documents/taxis/$(incoming().taxiId)).data)
             && exists(/databases/$(database)/documents/driverDocuments/$(incoming().taxiId))
             && get(/databases/$(database)/documents/driverDocuments/$(incoming().taxiId)).data.reviewStatus == 'verified'
             && get(/databases/$(database)/documents/driverDocuments/$(incoming().taxiId)).data.licenceExpiryAt is timestamp

@@ -10,7 +10,8 @@ import {
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from './firebase.ts';
+import { deleteObject, getDownloadURL, ref as storageRef, uploadBytes } from 'firebase/storage';
+import { db, getActiveAuth, handleFirestoreError, OperationType, storage } from './firebase.ts';
 import {
   BoardingMethod,
   DriverDocument,
@@ -144,6 +145,37 @@ export async function createNotification(params: {
     });
   } catch (err) {
     console.warn('Non-blocking notification write failed:', err);
+  }
+}
+
+/**
+ * Upload an actual vehicle image and attach it to the driver's taxi record.
+ * Storage rules enforce UID ownership, MIME type and file size.
+ */
+export async function uploadVehiclePhotoAndAttach(params: {
+  driverUid: string;
+  taxiId: string;
+  localUri: string;
+}): Promise<string> {
+  const user = getActiveAuth().currentUser;
+  if (!user || user.uid !== params.driverUid) throw new Error('Sign in as the vehicle owner before uploading its photo.');
+  if (!params.localUri.trim()) throw new Error('Choose a vehicle photo first.');
+  const response = await fetch(params.localUri);
+  if (!response.ok) throw new Error('Could not read the selected vehicle photo.');
+  const blob = await response.blob();
+  const contentType = blob.type || 'image/jpeg';
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(contentType)) throw new Error('Vehicle photos must be JPG, PNG, or WebP images.');
+  if (blob.size <= 0 || blob.size > 8 * 1024 * 1024) throw new Error('Vehicle photo must be smaller than 8 MB.');
+  const extension = contentType === 'image/png' ? 'png' : contentType === 'image/webp' ? 'webp' : 'jpg';
+  const objectRef = storageRef(storage, `vehiclePhotos/${params.driverUid}/${params.taxiId}/vehicle-${Date.now()}.${extension}`);
+  await uploadBytes(objectRef, blob, { contentType });
+  const photoUrl = await getDownloadURL(objectRef);
+  try {
+    await updateDoc(doc(db, 'taxis', params.taxiId), { vehiclePhotoUrl: photoUrl, updatedAt: serverTimestamp() });
+    return photoUrl;
+  } catch (error) {
+    await deleteObject(objectRef).catch(() => undefined);
+    handleFirestoreError(error, OperationType.UPDATE, `taxis/${params.taxiId}`);
   }
 }
 
@@ -791,6 +823,7 @@ export async function registerDriverVehicleAndDocs(params: {
       driverRating: 5.0,
       registrationPlate: clampStr(params.registrationPlate.toUpperCase(), 20),
       vehicleModel: clampStr(params.vehicleModel, 80),
+      vehiclePhotoUrl: '',
       vehicleYear: Math.max(2000, Math.min(2030, Math.round(params.vehicleYear))),
       capacity: cap,
       occupiedSeats: 0,

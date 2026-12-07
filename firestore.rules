@@ -159,7 +159,7 @@ service cloud.firestore {
           'isOnline', 'acceptingRequests', 'verificationStatus',
           'routeId', 'routeName', 'destinationName', 'fareZar',
           'lat', 'lng', 'heading', 'currentRankId', 'createdAt', 'updatedAt',
-          'reservedSeats', 'lastSeatMutationBookingId'
+          'reservedSeats', 'lastSeatMutationBookingId', 'vehiclePhotoUrl'
         ])
         && isValidId(data.id)
         && isValidId(data.driverUid)
@@ -168,6 +168,7 @@ service cloud.firestore {
         && data.driverRating is number && data.driverRating >= 0 && data.driverRating <= 5
         && isStringBounded(data.registrationPlate, 4, 20)
         && isStringBounded(data.vehicleModel, 3, 80)
+        && (!data.keys().hasAny(['vehiclePhotoUrl']) || isStringBounded(data.vehiclePhotoUrl, 0, 1000))
         && data.vehicleYear is number && data.vehicleYear >= 2000 && data.vehicleYear <= 2030
         && data.capacity is number && data.capacity >= 4 && data.capacity <= 30
         && data.occupiedSeats is number && data.occupiedSeats >= 0 && data.occupiedSeats <= data.capacity
@@ -498,7 +499,7 @@ service cloud.firestore {
               'capacity', 'occupiedSeats', 'reservedSeats', 'availableSeats', 'occupancyStatus',
               'isOnline', 'acceptingRequests', 'routeId', 'routeName',
               'destinationName', 'fareZar', 'lat', 'lng', 'heading',
-              'currentRankId', 'lastSeatMutationBookingId', 'updatedAt'
+              'currentRankId', 'lastSeatMutationBookingId', 'vehiclePhotoUrl', 'updatedAt'
             ])
           )
           || (

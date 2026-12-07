@@ -1,6 +1,7 @@
 import { getApp, getApps, initializeApp } from 'firebase/app';
 import { Auth, getAuth, GoogleAuthProvider } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
+import { getStorage } from 'firebase/storage';
 import { BOOTSTRAPPED_ADMIN_EMAIL, FIREBASE_CONFIG } from './firebaseConfig.ts';
 
 export const firebaseApp =
@@ -8,6 +9,7 @@ export const firebaseApp =
 
 // CRITICAL: Pass firestoreDatabaseId from firebase-applet-config.json
 export const db = getFirestore(firebaseApp, FIREBASE_CONFIG.firestoreDatabaseId);
+export const storage = getStorage(firebaseApp);
 
 let registeredAuth: Auth | null = null;
 

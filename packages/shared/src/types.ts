@@ -82,6 +82,7 @@ export interface TaxiVehicle {
   driverRating: number;
   registrationPlate: string;
   vehicleModel: string;
+  vehiclePhotoUrl?: string;
   vehicleYear: number;
   capacity: number;
   occupiedSeats: number;

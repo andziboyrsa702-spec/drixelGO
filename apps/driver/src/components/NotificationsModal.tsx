@@ -13,7 +13,7 @@ export function NotificationsModal({ open, onClose }: { open: boolean; onClose: 
       <View style={styles.backdrop}>
         <View style={styles.sheet}>
           <View style={styles.header}>
-            <Text style={styles.title}>Driver Dispatch Alerts</Text>
+            <View><Text style={styles.title}>Driver Dispatch Alerts</Text><Pressable accessibilityRole="button" onPress={() => void Promise.all(notifications.filter(n => !n.read).map(n => markNotificationRead(n.id)))}><Text style={styles.markAll}>Mark all as read</Text></Pressable></View>
             <Pressable onPress={onClose}>
               <Ionicons name="close" size={22} color={COLORS.navy900} />
             </Pressable>
@@ -58,6 +58,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   title: { fontSize: 16, fontWeight: '800', color: COLORS.navy900 },
+  markAll:{fontSize:12,color:COLORS.accent,fontWeight:'600',marginTop:5,minHeight:24},
   body: { padding: 16, gap: 10 },
   empty: { textAlign: 'center', color: COLORS.slate500, paddingVertical: 30, fontSize: 13 },
   card: {

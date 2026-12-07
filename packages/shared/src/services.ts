@@ -933,17 +933,20 @@ export async function adminMigrateSeatReservations(
     const taxiRef = doc(db, 'taxis', taxiDoc.id);
     const original = taxiDoc.data() as TaxiVehicle;
     const wasAccepting = original.isOnline && original.acceptingRequests;
+    let capacityConflict = false;
     try {
       await updateDoc(taxiRef, {
         acceptingRequests: false,
         updatedAt: serverTimestamp(),
       });
-      const activeBookings = await getDocs(query(
+      const taxiBookings = await getDocs(query(
         collection(db, 'bookings'),
         where('taxiId', '==', taxiDoc.id),
-        where('status', 'in', ['requested', 'accepted', 'arrived']),
       ));
-      const reservedSeats = activeBookings.docs.reduce(
+      const activeBookings = taxiBookings.docs.filter((booking) =>
+        ['requested', 'accepted', 'arrived'].includes((booking.data() as SeatBooking).status)
+      );
+      const reservedSeats = activeBookings.reduce(
         (total, booking) => total + Math.max(0, Number((booking.data() as SeatBooking).seatsRequested) || 0),
         0,
       );
@@ -952,7 +955,8 @@ export async function adminMigrateSeatReservations(
         if (!fresh.exists()) return;
         const taxi = fresh.data() as TaxiVehicle;
         if (reservedSeats + taxi.occupiedSeats > taxi.capacity) {
-          throw new Error(`Active bookings exceed capacity for ${taxi.registrationPlate}. Review those bookings before reopening requests.`);
+          capacityConflict = true;
+          throw new Error(`Active bookings exceed capacity for ${taxi.registrationPlate}. Requests remain paused until the conflict is resolved.`);
         }
         const availableSeats = taxi.capacity - taxi.occupiedSeats - reservedSeats;
         tx.update(taxiRef, {
@@ -964,10 +968,12 @@ export async function adminMigrateSeatReservations(
       });
       migrated += 1;
     } catch (error) {
-      await updateDoc(taxiRef, {
-        acceptingRequests: wasAccepting,
-        updatedAt: serverTimestamp(),
-      }).catch(() => undefined);
+      if (!capacityConflict) {
+        await updateDoc(taxiRef, {
+          acceptingRequests: wasAccepting,
+          updatedAt: serverTimestamp(),
+        }).catch(() => undefined);
+      }
       throw error;
     }
   }

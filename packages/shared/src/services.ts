@@ -609,10 +609,9 @@ export async function cancelBookingByPassenger(
         throw new Error('This trip can no longer be cancelled from the passenger app.');
       }
 
-      let taxiRef: ReturnType<typeof doc> | null = null;
+      const taxiRef = doc(db, 'taxis', current.taxiId);
       let taxiForReservation: TaxiVehicle | null = null;
       if (['accepted', 'arrived'].includes(current.status)) {
-        taxiRef = doc(db, 'taxis', current.taxiId);
         const taxiSnap = await tx.get(taxiRef);
         if (taxiSnap.exists()) taxiForReservation = taxiSnap.data() as TaxiVehicle;
       }
@@ -623,7 +622,7 @@ export async function cancelBookingByPassenger(
         cancelReason: clampStr(reason || 'Cancelled by passenger', 160),
         updatedAt: serverTimestamp(),
       });
-      if (taxiRef && taxiForReservation) {
+      if (['accepted', 'arrived'].includes(current.status) && taxiForReservation) {
         const reservedSeats = Math.max(0, taxiForReservation.reservedSeats ?? 0);
         if (reservedSeats >= current.seatsRequested) {
           tx.update(taxiRef, {

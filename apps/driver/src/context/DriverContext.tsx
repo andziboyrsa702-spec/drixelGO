@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import * as Location from 'expo-location';
+import { registerDrixgoPushToken } from '../pushNotifications';
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
@@ -66,6 +67,13 @@ export function DriverProvider({ children }: { children: React.ReactNode }) {
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (!firebaseUser) return;
+    registerDrixgoPushToken(firebaseUser.uid).catch((error) => {
+      console.warn('Driver push registration unavailable:', error);
+    });
+  }, [firebaseUser?.uid]);
 
   const [driverLocation, setDriverLocation] = useState({
     lat: DEFAULT_MAP_CENTER.lat,

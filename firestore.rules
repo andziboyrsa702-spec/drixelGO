@@ -784,6 +784,20 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Device push tokens are private and can only be written by their owner.
+    match /pushTokens/{uid} {
+      allow get: if isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isVerifiedUser()
+        && request.auth.uid == uid
+        && incoming().uid == uid
+        && incoming().keys().hasOnly(['uid', 'expoPushToken', 'platform', 'updatedAt'])
+        && isStringBounded(incoming().expoPushToken, 30, 200)
+        && incoming().platform in ['android', 'ios']
+        && incoming().updatedAt == request.time;
+      allow delete: if isSignedIn() && request.auth.uid == uid;
+    }
+
     // 11. NOTIFICATIONS
     match /notifications/{notificationId} {
       allow get: if isValidId(notificationId) && isSignedIn() && (

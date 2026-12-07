@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import * as Location from 'expo-location';
+import { registerDrixgoPushToken } from '../pushNotifications';
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
@@ -63,6 +64,13 @@ export function PassengerProvider({ children }: { children: React.ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (!firebaseUser) return;
+    registerDrixgoPushToken(firebaseUser.uid).catch((error) => {
+      console.warn('Passenger push registration unavailable:', error);
+    });
+  }, [firebaseUser?.uid]);
 
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number }>(DEFAULT_MAP_CENTER);
   const [locationLabel, setLocationLabel] = useState('Current Location');

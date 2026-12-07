@@ -49,9 +49,12 @@ type AdminSection =
   | 'settings';
 
 function getLicenceExpiryState(expiry: string): 'valid' | 'expired' | 'unknown' {
-  if (!expiry) return 'unknown';
-  const expiryDate = new Date(`${expiry}T23:59:59`);
-  if (Number.isNaN(expiryDate.getTime())) return 'unknown';
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(expiry)) return 'unknown';
+  const expiryDate = new Date(`${expiry}T23:59:59.999Z`);
+  if (
+    Number.isNaN(expiryDate.getTime()) ||
+    expiryDate.toISOString().slice(0, 10) !== expiry
+  ) return 'unknown';
   return expiryDate.getTime() < Date.now() ? 'expired' : 'valid';
 }
 

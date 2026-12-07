@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -8,9 +8,11 @@ import {
 } from '@drixgo/shared';
 import { usePassenger } from '../context/PassengerContext';
 import { COLORS } from '../theme';
+import { PayFastCheckout } from '../components/PayFastCheckout';
 
 export function TripsScreen() {
   const { firebaseUser, bookings, setAuthModalOpen } = usePassenger();
+  const [checkoutBookingId, setCheckoutBookingId] = useState<string | null>(null);
 
   if (!firebaseUser) {
     return (
@@ -28,6 +30,7 @@ export function TripsScreen() {
   }
 
   return (
+    <View style={{ flex: 1 }}>
     <FlatList
       style={styles.root}
       contentContainerStyle={styles.content}
@@ -88,6 +91,12 @@ export function TripsScreen() {
           </View>
           <Text style={styles.time}>{formatTimestamp(b.createdAt)}</Text>
 
+          {b.paymentMethod !== 'cash' && b.paymentStatus === 'pending' && !['cancelled', 'rejected', 'expired'].includes(b.status) && (
+            <Pressable onPress={() => setCheckoutBookingId(b.id)} style={styles.payButton}>
+              <Text style={styles.payButtonText}>Pay securely with PayFast</Text>
+            </Pressable>
+          )}
+
           {b.status === 'completed' && (
             <View style={styles.ratingRow}>
               <Text style={styles.ratingLabel}>
@@ -112,6 +121,12 @@ export function TripsScreen() {
         </View>
       )}
     />
+    <PayFastCheckout
+      visible={checkoutBookingId !== null}
+      bookingId={checkoutBookingId || ''}
+      onClose={() => setCheckoutBookingId(null)}
+    />
+    </View>
   );
 }
 
@@ -164,6 +179,8 @@ const styles = StyleSheet.create({
   metaGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 4 },
   metaItem: { fontSize: 12, color: COLORS.slate600 },
   bold: { fontWeight: '800', color: COLORS.navy900 },
+  payButton: { alignSelf: 'flex-start', marginTop: 8, backgroundColor: COLORS.navy900, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 10 },
+  payButtonText: { color: COLORS.white, fontSize: 12, fontWeight: '800' },
   paymentRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 3 },
   paymentLabel: { fontSize: 11, color: COLORS.slate600 },
   paymentValue: { fontSize: 11, fontWeight: '800' },

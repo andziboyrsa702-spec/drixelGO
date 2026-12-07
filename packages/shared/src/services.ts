@@ -8,7 +8,8 @@ import {
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
-import { db, getActiveAuth, handleFirestoreError, OperationType } from './firebase.ts';
+import { db, firebaseApp, getActiveAuth, handleFirestoreError, OperationType } from './firebase.ts';
+import { getFunctions, httpsCallable } from 'firebase/functions';
 import {
   BoardingMethod,
   computeOccupancyStatus,
@@ -405,78 +406,26 @@ export async function confirmPassengerBoardingAndStartTrip(params: {
   method: BoardingMethod;
   enteredPin?: string;
 }): Promise<void> {
-  const path = `bookings/${params.bookingId}`;
+  if (!getActiveAuth().currentUser) {
+    throw new Error('Sign in as the assigned driver before confirming boarding.');
+  }
+  if (params.method !== 'pin_verified' || !/^\\d{4}$/.test(params.enteredPin || '')) {
+    throw new Error('A valid 4-digit passenger boarding PIN is required.');
+  }
+
   try {
-    const result = await runTransaction(db, async (tx) => {
-      const bookingRef = doc(db, 'bookings', params.bookingId);
-      const bookingSnap = await tx.get(bookingRef);
-      if (!bookingSnap.exists()) throw new Error('Booking not found.');
-      const booking = bookingSnap.data() as SeatBooking;
-
-      if (!['accepted', 'arrived'].includes(booking.status)) {
-        throw new Error(`Cannot board passenger when trip status is ${booking.status}.`);
-      }
-
-      if (params.method !== 'pin_verified') {
-        throw new Error('A valid passenger boarding PIN is required to start this trip.');
-      }
-
-      if (params.method === 'pin_verified') {
-        if ((params.enteredPin || '').trim() !== booking.boardingPin) {
-          throw new Error('Incorrect 4-digit boarding PIN. Ask the passenger to confirm their code.');
-        }
-      }
-
-      const taxiRef = doc(db, 'taxis', booking.taxiId);
-      const taxiSnap = await tx.get(taxiRef);
-      if (!taxiSnap.exists()) throw new Error('Taxi not found.');
-      const taxi = taxiSnap.data() as TaxiVehicle;
-      const reservedSeats = Math.max(0, taxi.reservedSeats ?? 0);
-      if (reservedSeats > 0 && reservedSeats < booking.seatsRequested) {
-        throw new Error('Reserved seat count is inconsistent. Contact DrixGO support.');
-      }
-      const newReservedSeats = Math.max(0, reservedSeats - booking.seatsRequested);
-      const newOccupied = taxi.occupiedSeats + booking.seatsRequested;
-      if (newOccupied > taxi.capacity) {
-        throw new Error(
-          `Capacity limit reached (${taxi.occupiedSeats}/${taxi.capacity}). Cannot board ${booking.seatsRequested} more passenger(s).`
-        );
-      }
-
-      const newAvailable = taxi.capacity - newOccupied;
-      const newStatus = computeOccupancyStatus(newOccupied, taxi.capacity);
-
-      tx.update(taxiRef, {
-        occupiedSeats: newOccupied,
-        availableSeats: newAvailable,
-        reservedSeats: newReservedSeats,
-        lastReservationBookingId: booking.id,
-        occupancyStatus: newStatus,
-        acceptingRequests: taxi.isOnline && newAvailable > newReservedSeats,
-        updatedAt: serverTimestamp(),
-      });
-
-      tx.update(bookingRef, {
-        status: 'in_progress',
-        boardingMethod: params.method,
-        updatedAt: serverTimestamp(),
-      });
-
-      return { booking, newAvailable };
-    });
-
-    await createNotification({
-      recipientUid: result.booking.passengerUid,
-      title: 'Boarding Confirmed — Trip Started',
-      body: `You are on board ${result.booking.registrationPlate} heading to ${result.booking.destinationAddress}.`,
-      type: 'boarding',
+    const functions = getFunctions(firebaseApp, 'africa-south1');
+    const confirmBoarding = httpsCallable<
+      { bookingId: string; enteredPin: string },
+      { success: boolean }
+    >(functions, 'confirmPassengerBoarding');
+    await confirmBoarding({
       bookingId: params.bookingId,
+      enteredPin: params.enteredPin as string,
     });
   } catch (error) {
-    if (error instanceof Error && !error.message.includes('Missing or insufficient permissions')) {
-      throw error;
-    }
-    handleFirestoreError(error, OperationType.UPDATE, path);
+    if (error instanceof Error) throw error;
+    handleFirestoreError(error, OperationType.UPDATE, `bookings/${params.bookingId}`);
   }
 }
 

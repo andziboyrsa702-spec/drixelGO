@@ -76,7 +76,7 @@ service cloud.firestore {
         && data.status in ['active', 'suspended']
         && data.rating is number && data.rating >= 0 && data.rating <= 5
         && data.totalTrips is number && data.totalTrips >= 0 && data.totalTrips <= 100000
-        && isStringBounded(data.avatarUrl, 0, 300)
+        && isStringBounded(data.avatarUrl, 0, 1000)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -164,7 +164,7 @@ service cloud.firestore {
         && isValidId(data.id)
         && isValidId(data.driverUid)
         && isStringBounded(data.driverName, 2, 80)
-        && isStringBounded(data.driverAvatar, 0, 300)
+        && isStringBounded(data.driverAvatar, 0, 1000)
         && data.driverRating is number && data.driverRating >= 0 && data.driverRating <= 5
         && isStringBounded(data.registrationPlate, 4, 20)
         && isStringBounded(data.vehicleModel, 3, 80)
@@ -504,7 +504,7 @@ service cloud.firestore {
             ))
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'capacity', 'occupiedSeats', 'reservedSeats', 'availableSeats', 'occupancyStatus',
-              'isOnline', 'acceptingRequests', 'routeId', 'routeName',
+              'driverAvatar', 'isOnline', 'acceptingRequests', 'routeId', 'routeName',
               'destinationName', 'fareZar', 'lat', 'lng', 'heading',
               'currentRankId', 'lastSeatMutationBookingId', 'vehiclePhotoUrl', 'updatedAt'
             ])

@@ -3,12 +3,10 @@ import {
   deleteDoc,
   doc,
   getDoc,
-  query,
   runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
-  where,
 } from 'firebase/firestore';
 import { db, getActiveAuth, handleFirestoreError, OperationType } from './firebase.ts';
 import {

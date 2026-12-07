@@ -335,6 +335,7 @@ export async function driverRespondToBooking(
         // This serializes simultaneous accepts and keeps the aggregate available to passengers.
         tx.update(taxiRef, {
           reservedSeats: reservedSeats + booking.seatsRequested,
+          acceptingRequests: taxi.isOnline && taxi.availableSeats > reservedSeats + booking.seatsRequested,
           lastReservationBookingId: booking.id,
           updatedAt: serverTimestamp(),
         });
@@ -453,7 +454,7 @@ export async function confirmPassengerBoardingAndStartTrip(params: {
         reservedSeats: newReservedSeats,
         lastReservationBookingId: booking.id,
         occupancyStatus: newStatus,
-        acceptingRequests: newAvailable > 0 ? taxi.acceptingRequests : false,
+        acceptingRequests: taxi.isOnline && newAvailable > newReservedSeats,
         updatedAt: serverTimestamp(),
       });
 
@@ -506,7 +507,7 @@ export async function completeTripAndReleaseSeat(bookingId: string): Promise<voi
           occupiedSeats: newOccupied,
           availableSeats: newAvailable,
           occupancyStatus: newStatus,
-          acceptingRequests: taxi.isOnline && newAvailable > 0,
+          acceptingRequests: taxi.isOnline && newAvailable > Math.max(0, taxi.reservedSeats ?? 0),
           updatedAt: serverTimestamp(),
         });
       }
@@ -627,6 +628,7 @@ export async function cancelBookingByPassenger(
         if (reservedSeats >= current.seatsRequested) {
           tx.update(taxiRef, {
             reservedSeats: reservedSeats - current.seatsRequested,
+            acceptingRequests: taxiForReservation.isOnline && taxiForReservation.availableSeats > reservedSeats - current.seatsRequested,
             lastReservationBookingId: booking.id,
             updatedAt: serverTimestamp(),
           });
@@ -715,10 +717,11 @@ export async function updateTaxiOccupancyAtomic(
       }
 
       const nextAvailable = nextCapacity - nextOccupied;
+      const reservedSeats = Math.max(0, current.reservedSeats ?? 0);
       const nextOccupancyStatus = computeOccupancyStatus(nextOccupied, nextCapacity);
       const nextIsOnline = patch.isOnline ?? current.isOnline;
       const nextAccepting =
-        nextAvailable === 0
+        nextAvailable <= reservedSeats
           ? false
           : patch.acceptingRequests !== undefined
             ? patch.acceptingRequests

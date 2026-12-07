@@ -198,7 +198,7 @@ service cloud.firestore {
 
     function isValidDriverDocument(data) {
       return data.keys().hasAll([
-          'id', 'driverUid', 'taxiId', 'driverAge', 'licenceCode', 'pdpNumber',
+          'id', 'driverUid', 'taxiId', 'licenceCode', 'pdpNumber',
           'operatingPermitRef', 'associationName', 'licenceExpiry',
           'reviewStatus', 'reviewNotes', 'createdAt', 'updatedAt'
         ])
@@ -210,7 +210,7 @@ service cloud.firestore {
         && isValidId(data.id)
         && isValidId(data.driverUid)
         && isStringBounded(data.taxiId, 0, 64)
-        && data.driverAge is int && data.driverAge >= 18 && data.driverAge <= 100
+        && (!data.keys().hasAny(['driverAge']) || (data.driverAge is int && data.driverAge >= 18 && data.driverAge <= 100))
         && isStringBounded(data.licenceCode, 2, 40)
         && isStringBounded(data.pdpNumber, 2, 40)
         && isStringBounded(data.operatingPermitRef, 2, 60)
@@ -555,6 +555,8 @@ service cloud.firestore {
       allow create: if isVerifiedUser()
         && isValidId(docId)
         && isValidDriverDocument(incoming())
+        && incoming().keys().hasAny(['driverAge'])
+        && incoming().driverAge is int && incoming().driverAge >= 18 && incoming().driverAge <= 100
         && incoming().id == docId
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time

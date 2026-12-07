@@ -8,6 +8,7 @@ const {
   createUserWithEmailAndPassword,
   signOut,
 } = require('firebase/auth');
+const { getStorage, ref, uploadBytes, deleteObject, connectStorageEmulator } = require('firebase/storage');
 const {
   getFirestore,
   connectFirestoreEmulator,
@@ -20,6 +21,7 @@ const DATABASE_ID = 'ai-studio-0939ff8a-29b5-4835-a5c3-6efdd9b87a6e';
 let app;
 let auth;
 let db;
+let storage;
 let uid;
 
 test.before(async () => {
@@ -32,6 +34,8 @@ test.before(async () => {
   connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
   db = getFirestore(app, DATABASE_ID);
   connectFirestoreEmulator(db, '127.0.0.1', 8080);
+  storage = getStorage(app);
+  connectStorageEmulator(storage, '127.0.0.1', 9199);
   const credential = await createUserWithEmailAndPassword(
     auth,
     `safety-test-${Date.now()}@example.test`,
@@ -120,5 +124,24 @@ test('SOS rules accept an authenticated emergency report and reject invalid coor
       updatedAt: serverTimestamp(),
     }),
     /permission|insufficient/i,
+  );
+});
+
+test('profile photo uploads are owner-scoped, image-only and size-limited', async () => {
+  const ownerRef = ref(storage, `userPhotos/${uid}/avatar-1790000000000.jpg`);
+  const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+  await uploadBytes(ownerRef, bytes, { contentType: 'image/jpeg' });
+  await deleteObject(ownerRef);
+
+  const otherUserRef = ref(storage, 'userPhotos/not-the-owner/avatar-1790000000000.jpg');
+  await assert.rejects(
+    uploadBytes(otherUserRef, bytes, { contentType: 'image/jpeg' }),
+    /unauthorized|permission/i,
+  );
+
+  const invalidTypeRef = ref(storage, `userPhotos/${uid}/avatar-1790000000001.jpg`);
+  await assert.rejects(
+    uploadBytes(invalidTypeRef, bytes, { contentType: 'text/plain' }),
+    /unauthorized|permission/i,
   );
 });

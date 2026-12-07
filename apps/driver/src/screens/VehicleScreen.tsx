@@ -27,6 +27,7 @@ export function VehicleScreen() {
   } = useDriver();
 
   const [plate, setPlate] = useState('');
+  const [driverAge, setDriverAge] = useState('');
   const [model, setModel] = useState('');
   const [year, setYear] = useState(String(new Date().getFullYear()));
   const [capacity, setCapacity] = useState('15');
@@ -84,6 +85,10 @@ export function VehicleScreen() {
       setMsg({ type: 'err', text: 'Enter your vehicle registration plate and model.' });
       return;
     }
+    if (Number(driverAge) < 18 || Number(driverAge) > 100 || !Number.isInteger(Number(driverAge))) {
+      setMsg({ type: 'err', text: 'Drivers must be at least 18 years old. Your age is checked during identity verification.' });
+      return;
+    }
     if (
       !licenceCodes.includes(licenceCode.trim().toUpperCase()) ||
       pdpNumber.trim().length < 2 ||
@@ -107,6 +112,7 @@ export function VehicleScreen() {
       const taxiId = pendingPhotoTaxiId ?? await registerDriverVehicleAndDocs({
         driverUid: firebaseUser.uid,
         driverName: userProfile?.displayName || firebaseUser.displayName || 'Driver',
+        driverAge: Number(driverAge),
         registrationPlate: plate.trim(),
         vehicleModel: model.trim(),
         vehicleYear: Number(year) || new Date().getFullYear(),
@@ -264,7 +270,10 @@ export function VehicleScreen() {
         {photoKinds.map(photo=><View key={photo.key} style={styles.photoRow}><View style={{flex:1}}><Text style={styles.photoTitle}>{photo.label}</Text>{vehiclePhotos[photo.key] ? <Image source={{uri:vehiclePhotos[photo.key]!}} style={styles.photoThumb}/> : <Text style={styles.helper}>Not added yet</Text>}</View><Pressable onPress={()=>void pickVehiclePhoto(photo.key)} style={styles.photoPick}><Text style={styles.photoPickText}>{vehiclePhotos[photo.key]?'Retake':'Add photo'}</Text></Pressable></View>)}
         </>}
         {kycStep === 2 && <>
-        <Text style={styles.label}>Driver Licence Code</Text>
+        <Text style={styles.label}>Driver Age (years)</Text>
+        <TextInput style={styles.input} value={driverAge} onChangeText={setDriverAge} keyboardType="number-pad" placeholder="Must be 18 or older" maxLength={3} />
+        <Text style={styles.helper}>Your age is used for eligibility checks and reviewed against your identity documents. It is not shown on the public vehicle listing.</Text>
+                <Text style={styles.label}>Driver Licence Code</Text>
         <View style={styles.codeChoices}>{licenceCodes.map((code) => <Pressable key={code} onPress={() => setLicenceCode(code)} style={[styles.codeChoice, licenceCode === code && styles.codeChoiceActive]}><Text style={[styles.codeChoiceText, licenceCode === code && styles.codeChoiceTextActive]}>{code}</Text></Pressable>)}</View>
         <Text style={styles.label}>PrDP Number</Text>
         <TextInput
@@ -315,7 +324,7 @@ export function VehicleScreen() {
           {kycStep<3?<Pressable onPress={()=>{
             if(kycStep===0&&(plate.trim().length<4||model.trim().length<3||Number(capacity)<4||Number(capacity)>30||Number(baseFare)<=0)){setMsg({type:'err',text:'Check the plate, model, seat capacity (4–30) and fare before continuing.'});return;}
             if(kycStep===1&&photoKinds.some(photo=>!vehiclePhotos[photo.key])){setMsg({type:'err',text:'Add all four photos before continuing.'});return;}
-            if(kycStep===2&&(!licenceCodes.includes(licenceCode.toUpperCase())||!pdpNumber.trim()||!permitRef.trim()||!/^\d{4}-\d{2}-\d{2}$/.test(expiry.trim()))){setMsg({type:'err',text:'Complete the licence code, PrDP, permit and YYYY-MM-DD expiry date.'});return;}
+            if(kycStep===2&&(Number(driverAge)<18||Number(driverAge)>100||!Number.isInteger(Number(driverAge))||!licenceCodes.includes(licenceCode.toUpperCase())||!pdpNumber.trim()||!permitRef.trim()||!/^\d{4}-\d{2}-\d{2}$/.test(expiry.trim()))){setMsg({type:'err',text:'Complete the licence code, PrDP, permit and YYYY-MM-DD expiry date.'});return;}
             setMsg(null);setKycStep(v=>Math.min(3,v+1));
           }} style={styles.submitBtn}><Text style={styles.submitText}>Continue</Text></Pressable>:<Pressable disabled={busy} onPress={()=>void handleRegister()} style={styles.submitBtn}>{busy?<ActivityIndicator color="#fff"/>:<Text style={styles.submitText}>Submit for review</Text>}</Pressable>}
         </View>

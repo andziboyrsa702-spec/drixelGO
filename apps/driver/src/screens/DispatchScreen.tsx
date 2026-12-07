@@ -493,7 +493,7 @@ export function DispatchScreen({
           </Pressable>
         </View>
 
-        <View style={styles.seatSummary}><Text style={styles.seatCount}>{Math.max(0, activeTaxi.capacity - activeTaxi.occupiedSeats - (activeTaxi.reservedSeats ?? 0))}</Text><View style={{flex:1}}><Text style={styles.seatSummaryTitle}>Seats available</Text><Text style={styles.seatSummaryMeta}>{activeTaxi.occupiedSeats} boarded · {activeTaxi.reservedSeats ?? 0} reserved · {activeTaxi.capacity} total</Text></View><Text style={styles.fullLabel}>{activeTaxi.availableSeats <= 0 ? 'FULL' : 'OPEN'}</Text></View><SeatMatrix capacity={activeTaxi.capacity} occupiedSeats={activeTaxi.occupiedSeats} />
+        <View style={styles.seatSummary}><Text style={styles.seatCount}>{Math.max(0, activeTaxi.capacity - activeTaxi.occupiedSeats - (activeTaxi.reservedSeats ?? 0))}</Text><View style={{flex:1}}><Text style={styles.seatSummaryTitle}>Seats available</Text><Text style={styles.seatSummaryMeta}>{activeTaxi.occupiedSeats} boarded · {activeTaxi.reservedSeats ?? 0} reserved · {activeTaxi.capacity} total</Text></View><Text style={styles.fullLabel}>{activeTaxi.availableSeats <= 0 ? 'FULL' : 'OPEN'}</Text></View><SeatMatrix capacity={activeTaxi.capacity} occupiedSeats={activeTaxi.occupiedSeats} reservedSeats={activeTaxi.reservedSeats ?? 0} />
 
         <View style={styles.seatBtnGrid}>
           <Pressable

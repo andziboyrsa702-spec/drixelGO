@@ -242,6 +242,7 @@ export async function requestTaxiSeat(params: {
         passengerName: clampStr(params.passengerName || 'Passenger', 80),
         driverUid: taxi.driverUid,
         taxiId: taxi.id,
+        operatorUid: taxi.operatorUid || '',
         registrationPlate: taxi.registrationPlate,
         routeId: taxi.routeId,
         routeName: taxi.routeName,

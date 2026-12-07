@@ -226,6 +226,7 @@ service cloud.firestore {
       return data.keys().hasAll([
           'id', 'passengerUid', 'passengerName', 'driverUid', 'taxiId',
           'registrationPlate', 'routeId', 'routeName',
+          'operatorUid',
           'pickupAddress', 'pickupLat', 'pickupLng',
           'destinationAddress', 'destinationLat', 'destinationLng',
           'seatsRequested', 'fareZar', 'platformFeeZar', 'driverEarningsZar',
@@ -237,6 +238,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'passengerUid', 'passengerName', 'driverUid', 'taxiId',
           'registrationPlate', 'routeId', 'routeName',
+          'operatorUid',
           'pickupAddress', 'pickupLat', 'pickupLng',
           'destinationAddress', 'destinationLat', 'destinationLng',
           'seatsRequested', 'fareZar', 'platformFeeZar', 'driverEarningsZar',
@@ -546,6 +548,7 @@ service cloud.firestore {
       );
       allow list: if isSignedIn() && (
         isAdmin() || resource.data.driverUid == request.auth.uid
+        || resource.data.operatorUid == request.auth.uid
       );
 
       allow create: if isVerifiedUser()
@@ -593,11 +596,13 @@ service cloud.firestore {
         isAdmin()
         || resource.data.passengerUid == request.auth.uid
         || resource.data.driverUid == request.auth.uid
+        || resource.data.operatorUid == request.auth.uid
       );
       allow list: if isSignedIn() && (
         isAdmin()
         || resource.data.passengerUid == request.auth.uid
         || resource.data.driverUid == request.auth.uid
+        || resource.data.operatorUid == request.auth.uid
       );
 
       allow create: if isVerifiedUser()

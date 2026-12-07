@@ -129,6 +129,7 @@ export interface SeatBooking {
   passengerName: string;
   driverUid: string;
   taxiId: string;
+  operatorUid?: string;
   registrationPlate: string;
   routeId: string;
   routeName: string;

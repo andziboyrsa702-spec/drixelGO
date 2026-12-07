@@ -7,6 +7,7 @@ import { DriverProvider, useDriver } from './context/DriverContext';
 import { DispatchScreen } from './screens/DispatchScreen';
 import { EarningsScreen } from './screens/EarningsScreen';
 import { VehicleScreen } from './screens/VehicleScreen';
+import { OperatorFleetScreen } from './screens/OperatorFleetScreen';
 import { AuthModal } from './components/AuthModal';
 import { SosModal } from './components/SosModal';
 import { NotificationsModal } from './components/NotificationsModal';
@@ -16,6 +17,7 @@ type DriverTab = 'dispatch' | 'earnings' | 'vehicle';
 
 function DriverShell() {
   const { firebaseUser, userProfile, setAuthModalOpen, notifications } = useDriver();
+  const isOperator = userProfile?.role === 'operator';
 
   const [tab, setTab] = useState<DriverTab>('dispatch');
   const [selectedTaxiId, setSelectedTaxiId] = useState('');
@@ -33,7 +35,7 @@ function DriverShell() {
         <View style={styles.brand}>
           <Text style={styles.brandText}>DrixGO</Text>
           <View style={styles.rolePill}>
-            <Text style={styles.rolePillText}>DRIVER</Text>
+            <Text style={styles.rolePillText}>{isOperator ? 'OPERATOR' : 'DRIVER'}</Text>
           </View>
         </View>
 
@@ -67,6 +69,10 @@ function DriverShell() {
 
       {/* Active Screen */}
       <View style={styles.body}>
+        {isOperator ? (
+          <OperatorFleetScreen />
+        ) : (
+          <>
         {tab === 'dispatch' && (
           <DispatchScreen
             selectedTaxiId={selectedTaxiId}
@@ -77,10 +83,12 @@ function DriverShell() {
         )}
         {tab === 'earnings' && <EarningsScreen />}
         {tab === 'vehicle' && <VehicleScreen />}
+          </>
+        )}
       </View>
 
       {/* Driver Bottom Tabs */}
-      <View style={styles.tabBar}>
+      {!isOperator && <View style={styles.tabBar}>
         <Pressable onPress={() => setTab('dispatch')} style={styles.tabItem}>
           <Ionicons
             name={tab === 'dispatch' ? 'speedometer' : 'speedometer-outline'}
@@ -113,7 +121,7 @@ function DriverShell() {
             Vehicle & KYC
           </Text>
         </Pressable>
-      </View>
+      </View>}
 
       <AuthModal />
       <NotificationsModal open={notifOpen} onClose={() => setNotifOpen(false)} />

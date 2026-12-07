@@ -210,13 +210,18 @@ export function DriverProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
+    const isOperator = userProfile?.role === 'operator';
     const taxisQuery = isAdmin
       ? query(collection(db, 'taxis'), limit(100))
-      : query(collection(db, 'taxis'), where('driverUid', '==', uid), limit(20));
+      : isOperator
+        ? query(collection(db, 'taxis'), where('operatorUid', '==', uid), limit(50))
+        : query(collection(db, 'taxis'), where('driverUid', '==', uid), limit(20));
 
     const bookingsQuery = isAdmin
       ? query(collection(db, 'bookings'), limit(100))
-      : query(collection(db, 'bookings'), where('driverUid', '==', uid), limit(50));
+      : isOperator
+        ? query(collection(db, 'bookings'), where('operatorUid', '==', uid), limit(50))
+        : query(collection(db, 'bookings'), where('driverUid', '==', uid), limit(50));
 
     const docsQuery = isAdmin
       ? query(collection(db, 'driverDocuments'), limit(100))
@@ -268,7 +273,7 @@ export function DriverProvider({ children }: { children: React.ReactNode }) {
       unsubDocs();
       unsubNotifs();
     };
-  }, [authReady, uid, isAdmin]);
+  }, [authReady, uid, isAdmin, userProfile?.role]);
 
   const signInEmail = useCallback(async (email: string, password: string) => {
     const cred = await signInWithEmailAndPassword(driverAuth, email.trim(), password);

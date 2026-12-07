@@ -19,6 +19,27 @@ function makeNotificationId(prefix: string, uid: string): string {
   const suffix = Math.random().toString(36).slice(2, 9);
   return `${prefix}_${Date.now()}_${uid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24)}_${suffix}`;
 }
+async function createServerNotification(params: {
+  recipientUid: string;
+  title: string;
+  body: string;
+  type: 'booking' | 'boarding' | 'system' | 'safety' | 'payout';
+  bookingId?: string;
+}): Promise<void> {
+  if (!params.recipientUid) return;
+  const id = makeNotificationId('event', params.recipientUid);
+  await db.collection('notifications').doc(id).set({
+    id,
+    recipientUid: params.recipientUid,
+    title: safeText(params.title, 100),
+    body: safeText(params.body, 260),
+    type: params.type,
+    read: false,
+    bookingId: safeText(params.bookingId, 64),
+    createdAt: FieldValue.serverTimestamp(),
+  });
+}
+
 
 /**
  * Escalate every newly-created incident into each Control administrator's
@@ -123,18 +144,7 @@ export const expireStaleBookingRequests = onSchedule(
 
       if (didExpire) {
         expiredCount += 1;
-        const booking = snapshot.data();
-        const id = makeNotificationId('expired', safeText(booking.passengerUid, 64));
-        await db.collection('notifications').doc(id).set({
-          id,
-          recipientUid: booking.passengerUid,
-          title: 'Seat Request Expired',
-          body: 'No driver accepted your request before the response window ended. Please choose another available vehicle.',
-          type: 'booking',
-          read: false,
-          bookingId: booking.id,
-          createdAt: FieldValue.serverTimestamp(),
-        });
+
       }
     }
 
@@ -240,18 +250,6 @@ export const confirmPassengerBoarding = onCall(
       });
       transaction.delete(attemptsRef);
 
-      const notificationId = makeNotificationId('boarding', safeText(booking.passengerUid, 64));
-      transaction.set(db.collection('notifications').doc(notificationId), {
-        id: notificationId,
-        recipientUid: booking.passengerUid,
-        title: 'Boarding Confirmed — Trip Started',
-        body: `You are on board ${safeText(booking.registrationPlate, 20)} heading to ${safeText(booking.destinationAddress, 120)}.`,
-        type: 'boarding',
-        read: false,
-        bookingId,
-        createdAt: FieldValue.serverTimestamp(),
-      });
-
       return { success: true as const };
     });
 
@@ -259,5 +257,126 @@ export const confirmPassengerBoarding = onCall(
       throw new HttpsError('permission-denied', 'Incorrect boarding PIN. Ask the passenger to confirm the code.');
     }
     return { success: true };
+  }
+);
+
+
+/** Send the driver a durable in-app alert when a passenger request is committed. */
+export const notifyDriverOfNewBooking = onDocumentCreated(
+  {
+    document: 'bookings/{bookingId}',
+    database: DATABASE_ID,
+    region: REGION,
+    retry: true,
+  },
+  async (event) => {
+    const booking = event.data?.data();
+    if (!booking || booking.status !== 'requested') return;
+
+    await createServerNotification({
+      recipientUid: safeText(booking.driverUid, 128),
+      title: `New Seat Request (${Number(booking.seatsRequested) || 1} seat(s))`,
+      body: `${safeText(booking.passengerName, 80)} at ${safeText(booking.pickupAddress, 90)} → ${safeText(booking.destinationAddress, 90)} (R${Number(booking.fareZar || 0).toFixed(0)}).`,
+      type: 'booking',
+      bookingId: event.params.bookingId,
+    });
+  }
+);
+
+/** Notify the relevant passenger or driver after a booking state transition. */
+export const notifyBookingLifecycle = onDocumentUpdated(
+  {
+    document: 'bookings/{bookingId}',
+    database: DATABASE_ID,
+    region: REGION,
+    retry: true,
+  },
+  async (event) => {
+    const before = event.data?.before.data();
+    const after = event.data?.after.data();
+    if (!before || !after) return;
+
+    const bookingId = event.params.bookingId;
+    if (before.status !== after.status) {
+      const plate = safeText(after.registrationPlate, 20);
+      const destination = safeText(after.destinationAddress, 120);
+      const passenger = safeText(after.passengerName, 80) || 'Passenger';
+
+      switch (after.status) {
+        case 'accepted':
+          await createServerNotification({
+            recipientUid: safeText(after.passengerUid, 128),
+            title: 'Seat Request Accepted',
+            body: `${plate} is heading to your pickup point. Boarding PIN: ${safeText(after.boardingPin, 4)}.`,
+            type: 'booking',
+            bookingId,
+          });
+          break;
+        case 'rejected':
+          await createServerNotification({
+            recipientUid: safeText(after.passengerUid, 128),
+            title: 'Seat Request Declined',
+            body: `${plate} could not take your request. Choose another available taxi.`,
+            type: 'booking',
+            bookingId,
+          });
+          break;
+        case 'expired':
+          await createServerNotification({
+            recipientUid: safeText(after.passengerUid, 128),
+            title: 'Seat Request Expired',
+            body: 'No driver accepted your request before the response window ended. Please choose another available vehicle.',
+            type: 'booking',
+            bookingId,
+          });
+          break;
+        case 'arrived':
+          await createServerNotification({
+            recipientUid: safeText(after.passengerUid, 128),
+            title: 'Your Taxi Has Arrived',
+            body: `${plate} is at your pickup point. Share your 4-digit PIN when boarding.`,
+            type: 'boarding',
+            bookingId,
+          });
+          break;
+        case 'in_progress':
+          await createServerNotification({
+            recipientUid: safeText(after.passengerUid, 128),
+            title: 'Boarding Confirmed — Trip Started',
+            body: `You are on board ${plate} heading to ${destination}.`,
+            type: 'boarding',
+            bookingId,
+          });
+          break;
+        case 'completed':
+          await createServerNotification({
+            recipientUid: safeText(after.passengerUid, 128),
+            title: 'Trip Completed',
+            body: `Arrived at ${destination}. Fare: R${Number(after.fareZar || 0).toFixed(2)}. Payment remains pending until confirmed.`,
+            type: 'payout',
+            bookingId,
+          });
+          break;
+        case 'cancelled':
+          await createServerNotification({
+            recipientUid: safeText(after.driverUid, 128),
+            title: 'Seat Request Cancelled',
+            body: `${passenger} cancelled their request on ${plate}.`,
+            type: 'booking',
+            bookingId,
+          });
+          break;
+      }
+    }
+
+    if (before.paymentStatus !== 'paid' && after.paymentStatus === 'paid') {
+      await createServerNotification({
+        recipientUid: safeText(after.passengerUid, 128),
+        title: 'Payment Confirmed',
+        body: `Payment of R${Number(after.fareZar || 0).toFixed(2)} for ${safeText(after.registrationPlate, 20)} has been confirmed.`,
+        type: 'payout',
+        bookingId,
+      });
+    }
   }
 );

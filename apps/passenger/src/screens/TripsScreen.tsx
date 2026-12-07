@@ -168,7 +168,7 @@ const styles = StyleSheet.create({
   paymentLabel: { fontSize: 11, color: COLORS.slate600 },
   paymentValue: { fontSize: 11, fontWeight: '800' },
   paymentPaid: { color: COLORS.emerald600 },
-  paymentPending: { color: COLORS.amber700 },
+  paymentPending: { color: COLORS.amber600 },
   time: { fontSize: 11, color: COLORS.slate400, marginTop: 2 },
   ratingRow: {
     marginTop: 8,

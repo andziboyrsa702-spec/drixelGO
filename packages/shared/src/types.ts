@@ -111,7 +111,7 @@ export interface DriverDocument {
   operatingPermitRef: string;
   associationName: string;
   licenceExpiry: string;
-  /** Server-enforced expiry instant for the submitted licence (end of expiry day, UTC). */
+  /** Server-enforced expiry instant for the submitted licence (end of the South African expiry day). */
   licenceExpiryAt?: Timestamp | null;
   reviewStatus: 'pending' | 'verified' | 'rejected';
   reviewNotes: string;

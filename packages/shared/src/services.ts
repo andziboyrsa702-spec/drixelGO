@@ -653,7 +653,7 @@ export async function registerDriverVehicleAndDocs(params: {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(expiryText)) {
     throw new Error('Enter the licence expiry date as YYYY-MM-DD.');
   }
-  const licenceExpiryAt = new Date(`${expiryText}T23:59:59.999Z`);
+  const licenceExpiryAt = new Date(`${expiryText}T23:59:59.999+02:00`);
   if (
     Number.isNaN(licenceExpiryAt.getTime()) ||
     licenceExpiryAt.toISOString().slice(0, 10) !== expiryText ||
@@ -818,7 +818,7 @@ export async function adminMigrateLegacyDriverDocuments(
     if (!taxiId || !/^[a-zA-Z0-9_-]{1,64}$/.test(taxiId)) continue;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(expiryText)) continue;
 
-    const expiryDate = new Date(`${expiryText}T23:59:59.999Z`);
+    const expiryDate = new Date(`${expiryText}T23:59:59.999+02:00`);
     if (
       Number.isNaN(expiryDate.getTime()) ||
       expiryDate.toISOString().slice(0, 10) !== expiryText
@@ -826,11 +826,16 @@ export async function adminMigrateLegacyDriverDocuments(
 
     const targetRef = doc(db, 'driverDocuments', taxiId);
     const targetSnap = await getDoc(targetRef);
+    const expiryHasPassed = expiryDate.getTime() < Date.now();
     if (targetSnap.exists()) {
       const linked = targetSnap.data() as DriverDocument;
       if (linked.licenceExpiryAt) continue;
+      const expiredVerifiedRecord = expiryHasPassed && linked.reviewStatus === 'verified';
       await updateDoc(targetRef, {
         licenceExpiryAt: Timestamp.fromDate(expiryDate),
+        ...(expiredVerifiedRecord
+          ? { reviewStatus: 'rejected', reviewNotes: 'Licence expired; replacement document required.' }
+          : {}),
         updatedAt: serverTimestamp(),
       });
       migrated += 1;
@@ -841,6 +846,9 @@ export async function adminMigrateLegacyDriverDocuments(
       ...legacy,
       id: taxiId,
       taxiId,
+      ...(expiryHasPassed && legacy.reviewStatus === 'verified'
+        ? { reviewStatus: 'rejected', reviewNotes: 'Licence expired; replacement document required.' }
+        : {}),
       licenceExpiryAt: Timestamp.fromDate(expiryDate),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),

@@ -1,12 +1,13 @@
-import React, { useMemo } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { formatTimestamp, formatZar, rateBookingParticipant } from '@drixgo/shared';
+import { driverConfirmCashPayment, formatTimestamp, formatZar, rateBookingParticipant } from '@drixgo/shared';
 import { useDriver } from '../context/DriverContext';
 import { COLORS } from '../theme';
 
 export function EarningsScreen() {
   const { firebaseUser, bookings, setAuthModalOpen } = useDriver();
+  const [busyPaymentId, setBusyPaymentId] = useState<string | null>(null);
 
   const completed = useMemo(
     () => bookings.filter((b) => b.status === 'completed'),
@@ -75,6 +76,25 @@ export function EarningsScreen() {
           <Text style={[styles.paymentState, b.paymentStatus === 'paid' ? styles.paymentPaid : styles.paymentPending]}>
             {b.paymentStatus === 'paid' ? 'Payment confirmed' : 'Payment pending confirmation'}
           </Text>
+          {b.paymentMethod === 'cash' && b.paymentStatus === 'pending' && (
+            <Pressable
+              disabled={busyPaymentId !== null}
+              onPress={() => {
+                setBusyPaymentId(b.id);
+                void driverConfirmCashPayment(b.id)
+                  .catch((error) => Alert.alert(
+                    'Cash confirmation failed',
+                    error instanceof Error ? error.message : 'Could not confirm cash received.'
+                  ))
+                  .finally(() => setBusyPaymentId(null));
+              }}
+              style={styles.confirmCashBtn}
+            >
+              <Text style={styles.confirmCashText}>
+                {busyPaymentId === b.id ? 'Confirming…' : 'Confirm cash received'}
+              </Text>
+            </Pressable>
+          )}
 
           <View style={styles.rateRow}>
             <Text style={styles.rateLabel}>Rate passenger:</Text>
@@ -120,6 +140,8 @@ const styles = StyleSheet.create({
   paymentState: { fontSize: 11, fontWeight: '700', marginTop: 2 },
   paymentPaid: { color: '#15803D' },
   paymentPending: { color: '#B45309' },
+  confirmCashBtn: { alignSelf: 'flex-start', marginTop: 5, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, backgroundColor: '#ECFDF5' },
+  confirmCashText: { color: '#166534', fontSize: 11, fontWeight: '800' },
   heroRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 6 },
   heroMeta: { color: COLORS.slate300, fontSize: 11, fontWeight: '600' },
   listTitle: { fontSize: 15, fontWeight: '900', color: COLORS.navy900 },

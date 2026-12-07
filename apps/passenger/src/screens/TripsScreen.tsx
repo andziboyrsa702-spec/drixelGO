@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import {
   formatTimestamp,
@@ -103,6 +103,12 @@ export function TripsScreen() {
                   <View style={[styles.liveDot, { backgroundColor: liveTaxi?.isOnline ? COLORS.emerald600 : COLORS.amber600 }]} />
                   <Text style={styles.trackingState}>{liveTaxi?.isOnline ? 'LIVE' : 'UPDATING'}</Text>
                 </View>
+                {liveTaxi?.vehiclePhotoUrl ? (
+                  <View style={styles.vehiclePhotoWrap}>
+                    <Image source={{ uri: liveTaxi.vehiclePhotoUrl }} style={styles.vehiclePhoto} resizeMode="cover" />
+                    <View style={styles.photoPlate}><Text style={styles.photoPlateText}>{b.registrationPlate}</Text><Text style={styles.photoPlateZa}>ZA</Text></View>
+                  </View>
+                ) : null}
                 <Text style={styles.trackingModel}>{liveTaxi?.vehicleModel || 'Your assigned taxi'} · {b.registrationPlate}</Text>
                 {distanceKm !== null ? (
                   <Text style={styles.trackingDetail}>{distanceKm.toFixed(1)} km from your current location · Approx. {estimateEtaMinutes(distanceKm)} min</Text>
@@ -239,6 +245,11 @@ const styles = StyleSheet.create({
   liveDot: { width: 7, height: 7, borderRadius: 4 },
   trackingState: { fontSize: 9, fontWeight: '900', color: COLORS.navy800, letterSpacing: 0.7 },
   trackingModel: { fontSize: 11, fontWeight: '700', color: COLORS.navy800 },
+  vehiclePhotoWrap: { height: 132, borderRadius: 10, overflow: 'hidden', backgroundColor: COLORS.slate100, position: 'relative' },
+  vehiclePhoto: { width: '100%', height: '100%' },
+  photoPlate: { position: 'absolute', bottom: 8, right: 8, minWidth: 100, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 4, borderWidth: 2, borderColor: '#1D4ED8', backgroundColor: '#FFFFFF' },
+  photoPlateText: { fontSize: 12, fontWeight: '900', letterSpacing: 1, color: '#111827' },
+  photoPlateZa: { fontSize: 8, fontWeight: '900', color: '#1D4ED8' },
   trackingDetail: { fontSize: 12, color: COLORS.navy900, fontWeight: '700' },
   trackingHint: { fontSize: 10, color: COLORS.slate600, lineHeight: 14 },
   addr: { fontSize: 12, color: COLORS.slate600 },

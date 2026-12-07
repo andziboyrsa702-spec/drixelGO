@@ -627,6 +627,16 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentStatus', 'updatedAt'])
           )
           || (
+            // Action 4b: Assigned driver confirms cash received after trip completion
+            existing().driverUid == request.auth.uid
+            && existing().status == 'completed'
+            && existing().paymentMethod == 'cash'
+            && existing().paymentStatus == 'pending'
+            && incoming().status == 'completed'
+            && incoming().paymentStatus == 'paid'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'updatedAt'])
+          )
+          || (
             // Action 5: Driver rates passenger after trip completion
             existing().driverUid == request.auth.uid
             && existing().status == 'completed'

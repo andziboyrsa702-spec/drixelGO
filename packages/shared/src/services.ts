@@ -272,21 +272,27 @@ export async function driverRespondToBooking(
         throw new Error(`Request is already ${booking.status}.`);
       }
 
-      if (accept) {
-        if (Date.now() > booking.expiresAtMs) {
-          tx.update(bookingRef, {
-            status: 'expired',
-            cancelReason: 'Request timed out',
-            updatedAt: serverTimestamp(),
-          });
-          throw new Error('This request expired before acceptance.');
-        }
+      if (accept && Date.now() > booking.expiresAtMs) {
+        tx.update(bookingRef, {
+          status: 'expired',
+          cancelReason: 'Request timed out',
+          updatedAt: serverTimestamp(),
+        });
+        return { booking, expired: true };
+      }
 
+      if (accept) {
         const taxiRef = doc(db, 'taxis', booking.taxiId);
         const taxiSnap = await tx.get(taxiRef);
         if (!taxiSnap.exists()) throw new Error('Taxi record not found.');
         const taxi = taxiSnap.data() as TaxiVehicle;
 
+        if (taxi.verificationStatus !== 'approved' || !taxi.isOnline || !taxi.acceptingRequests) {
+          throw new Error('This vehicle is no longer approved and available for requests.');
+        }
+        if (taxi.driverUid !== booking.driverUid) {
+          throw new Error('This request is not assigned to this driver.');
+        }
         if (taxi.availableSeats < booking.seatsRequested) {
           throw new Error(
             `Cannot accept: only ${taxi.availableSeats} seat(s) remaining on ${taxi.registrationPlate}.`
@@ -306,15 +312,26 @@ export async function driverRespondToBooking(
         });
       }
 
-      return booking;
+      return { booking, expired: false };
     });
 
+    if (result.expired) {
+      await createNotification({
+        recipientUid: result.booking.passengerUid,
+        title: 'Seat Request Expired',
+        body: 'No driver accepted your request before the response window ended. Please choose another available vehicle.',
+        type: 'booking',
+        bookingId,
+      });
+      throw new Error('This request expired before acceptance.');
+    }
+
     await createNotification({
-      recipientUid: result.passengerUid,
+      recipientUid: result.booking.passengerUid,
       title: accept ? 'Seat Request Accepted' : 'Seat Request Declined',
       body: accept
-        ? `${result.registrationPlate} is heading to your pickup point. Boarding PIN: ${result.boardingPin}.`
-        : `${result.registrationPlate} could not take your request. Choose another nearby taxi.`,
+        ? `${result.booking.registrationPlate} is heading to your pickup point. Boarding PIN: ${result.booking.boardingPin}.`
+        : `${result.booking.registrationPlate} could not take your request. Choose another nearby taxi.`,
       type: 'booking',
       bookingId,
     });
@@ -360,6 +377,10 @@ export async function confirmPassengerBoardingAndStartTrip(params: {
 
       if (!['accepted', 'arrived'].includes(booking.status)) {
         throw new Error(`Cannot board passenger when trip status is ${booking.status}.`);
+      }
+
+      if (params.method !== 'pin_verified') {
+        throw new Error('A valid passenger boarding PIN is required to start this trip.');
       }
 
       if (params.method === 'pin_verified') {
@@ -447,7 +468,6 @@ export async function completeTripAndReleaseSeat(bookingId: string): Promise<voi
 
       tx.update(bookingRef, {
         status: 'completed',
-        paymentStatus: 'paid',
         updatedAt: serverTimestamp(),
       });
 
@@ -456,8 +476,8 @@ export async function completeTripAndReleaseSeat(bookingId: string): Promise<voi
 
     await createNotification({
       recipientUid: booking.passengerUid,
-      title: 'Trip Completed — Receipt Ready',
-      body: `Arrived at ${booking.destinationAddress}. Fare: R${booking.fareZar.toFixed(2)} (${booking.paymentMethod}). Rate your driver!`,
+      title: 'Trip Completed',
+      body: `Arrived at ${booking.destinationAddress}. Fare: R${booking.fareZar.toFixed(2)}. Payment remains pending until confirmed by the payment provider or an authorised process.`,
       type: 'payout',
       bookingId,
     });
@@ -543,14 +563,16 @@ export async function updateTaxiOccupancyAtomic(
       const current = snap.data() as TaxiVehicle;
       const patch = updater(current);
 
-      const nextCapacity = Math.max(
-        4,
-        Math.min(30, Math.round(patch.capacity ?? current.capacity))
-      );
-      const nextOccupied = Math.max(
-        0,
-        Math.min(nextCapacity, Math.round(patch.occupiedSeats ?? current.occupiedSeats))
-      );
+      const nextCapacity = Math.round(patch.capacity ?? current.capacity);
+      if (!Number.isFinite(nextCapacity) || nextCapacity < 4 || nextCapacity > 30) {
+        throw new Error('Vehicle capacity must be between 4 and 30 seats.');
+      }
+
+      const nextOccupied = Math.round(patch.occupiedSeats ?? current.occupiedSeats);
+      if (!Number.isFinite(nextOccupied) || nextOccupied < 0 || nextOccupied > nextCapacity) {
+        throw new Error(`Occupied seats must be between 0 and ${nextCapacity}.`);
+      }
+
       const nextAvailable = nextCapacity - nextOccupied;
       const nextOccupancyStatus = computeOccupancyStatus(nextOccupied, nextCapacity);
       const nextIsOnline = patch.isOnline ?? current.isOnline;
@@ -603,6 +625,12 @@ export async function updateTaxiLocationAndRoute(
   }
 }
 
+function isValidIsoExpiryDate(value: string): boolean {
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
 export async function registerDriverVehicleAndDocs(params: {
   driverUid: string;
   driverName: string;
@@ -623,6 +651,10 @@ export async function registerDriverVehicleAndDocs(params: {
   licenceExpiry: string;
   isAdminAutoApprove?: boolean;
 }): Promise<string> {
+  if (!isValidIsoExpiryDate(params.licenceExpiry)) {
+    throw new Error('Licence expiry must be a valid date in YYYY-MM-DD format.');
+  }
+
   const taxiId = sanitizeId('taxi');
   const docId = sanitizeId('kyc');
   const cap = Math.max(4, Math.min(30, Math.round(params.capacity)));

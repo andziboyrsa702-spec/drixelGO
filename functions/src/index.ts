@@ -37,6 +37,9 @@ async function sendExpoPush(uid: string, notification: DrixgoNotification, notif
     return;
   }
 
+  const userSnapshot = await db.collection('users').doc(uid).get();
+  const recipientRole = userSnapshot.data()?.role;
+  const channelId = recipientRole === 'driver' ? 'ride-requests' : 'ride-updates';
   const response = await fetch(EXPO_PUSH_URL, {
     method: 'POST',
     headers: {
@@ -50,7 +53,7 @@ async function sendExpoPush(uid: string, notification: DrixgoNotification, notif
       body: notification.body || 'You have a new update.',
       sound: 'default',
       priority: notification.type === 'booking' ? 'high' : 'default',
-      channelId: notification.type === 'booking' ? 'ride-requests' : 'ride-updates',
+      channelId,
       data: {
         notificationId,
         type: notification.type || 'system',
@@ -249,9 +252,18 @@ export const payfastItn = onRequest(
       return;
     }
 
-    const validationBody = new URLSearchParams(
-      Object.entries(payload).map(([key, value]) => [key, String(value ?? '')])
-    ).toString();
+    if (
+      String(payload.custom_str1 || '') !== String(payment.bookingId) ||
+      String(payload.custom_str2 || '') !== String(payment.passengerUid)
+    ) {
+      response.status(400).send('Payment ownership reference mismatch');
+      return;
+    }
+    const validationParams = new URLSearchParams();
+    for (const [key, value] of Object.entries(payload)) {
+      validationParams.set(key, String(value ?? ''));
+    }
+    const validationBody = validationParams.toString();
     const validationResponse = await fetch(payfastValidateUrl(), {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },

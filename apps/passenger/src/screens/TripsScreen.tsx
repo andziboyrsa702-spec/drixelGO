@@ -76,6 +76,16 @@ export function TripsScreen() {
             </Text>
           </View>
 
+          <View style={styles.paymentRow}>
+            <Text style={styles.paymentLabel}>Payment status</Text>
+            <Text style={[styles.paymentValue, b.paymentStatus === 'paid' ? styles.paymentPaid : styles.paymentPending]}>
+              {b.paymentStatus === 'paid'
+                ? 'Confirmed'
+                : b.paymentMethod === 'cash'
+                  ? 'Awaiting driver confirmation'
+                  : 'Awaiting payment confirmation'}
+            </Text>
+          </View>
           <Text style={styles.time}>{formatTimestamp(b.createdAt)}</Text>
 
           {b.status === 'completed' && (
@@ -154,6 +164,11 @@ const styles = StyleSheet.create({
   metaGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 4 },
   metaItem: { fontSize: 12, color: COLORS.slate600 },
   bold: { fontWeight: '800', color: COLORS.navy900 },
+  paymentRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 3 },
+  paymentLabel: { fontSize: 11, color: COLORS.slate600 },
+  paymentValue: { fontSize: 11, fontWeight: '800' },
+  paymentPaid: { color: COLORS.emerald600 },
+  paymentPending: { color: COLORS.amber700 },
   time: { fontSize: 11, color: COLORS.slate400, marginTop: 2 },
   ratingRow: {
     marginTop: 8,

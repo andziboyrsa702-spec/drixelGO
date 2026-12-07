@@ -495,9 +495,13 @@ service cloud.firestore {
             incoming().driverUid == existing().driverUid
             && incoming().verificationStatus == existing().verificationStatus
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'reservedSeats', 'lastReservationBookingId', 'updatedAt'
+              'reservedSeats', 'lastReservationBookingId', 'acceptingRequests', 'updatedAt'
             ])
             && isValidId(incoming().lastReservationBookingId)
+            && incoming().reservedSeats is number
+            && incoming().reservedSeats >= 0
+            && incoming().reservedSeats <= incoming().availableSeats
+            && incoming().acceptingRequests == (incoming().isOnline && incoming().availableSeats > incoming().reservedSeats)
             && existsAfter(/databases/$(database)/documents/bookings/$(incoming().lastReservationBookingId))
             && getAfter(/databases/$(database)/documents/bookings/$(incoming().lastReservationBookingId)).data.taxiId == taxiId
             && (

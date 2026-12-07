@@ -89,7 +89,7 @@ export function VehicleScreen() {
       setMsg({ type: 'err', text: 'Add all four required photos: front, back, interior and registration plate.' });
       return;
     }
-    if (plate.trim().length < 4 || !/^[A-Z0-9 -]{4,12}$/i.test(plate.trim()) || model.trim().length < 3) {
+    if (plate.trim().length < 4 || !/^[A-Z0-9 -]{4,12}$/i.test(plate.trim()) || model.trim().length < 3 || !Number.isInteger(Number(year)) || Number(year) < 1980 || Number(year) > new Date().getFullYear()) {
       setMsg({ type: 'err', text: 'Enter your vehicle registration plate and model.' });
       return;
     }
@@ -341,7 +341,7 @@ export function VehicleScreen() {
         <View style={styles.wizardActions}>
           {kycStep>0&&<Pressable onPress={()=>setKycStep(v=>Math.max(0,v-1))} style={styles.backBtn}><Text style={styles.backText}>Back</Text></Pressable>}
           {kycStep<3?<Pressable onPress={()=>{
-            if(kycStep===0&&(plate.trim().length<4||model.trim().length<3||Number(capacity)<4||Number(capacity)>30||Number(baseFare)<=0)){setMsg({type:'err',text:'Check the plate, model, seat capacity (4–30) and fare before continuing.'});return;}
+            if(kycStep===0&&(plate.trim().length<4||model.trim().length<3||!Number.isInteger(Number(year))||Number(year)<1980||Number(year)>new Date().getFullYear()||Number(capacity)<4||Number(capacity)>30||Number(baseFare)<=0)){setMsg({type:'err',text:'Check the plate, model, year (1980–current), seat capacity (4–30) and fare before continuing.'});return;}
             if(kycStep===1&&photoKinds.some(photo=>!vehiclePhotos[photo.key])){setMsg({type:'err',text:'Add all four photos before continuing.'});return;}
             if(kycStep===2&&(Number(driverAge)<18||Number(driverAge)>100||!Number.isInteger(Number(driverAge))||!licenceCodes.includes(licenceCode.toUpperCase())||!pdpNumber.trim()||!permitRef.trim()||!/^\d{4}-\d{2}-\d{2}$/.test(expiry.trim()))){setMsg({type:'err',text:'Complete the licence code, PrDP, permit and YYYY-MM-DD expiry date.'});return;}
             setMsg(null);setKycStep(v=>Math.min(3,v+1));

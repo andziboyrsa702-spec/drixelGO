@@ -127,8 +127,12 @@ export function AdminControl() {
     const occupancyPct = totalCap > 0 ? Math.round((totalOcc / totalCap) * 100) : 0;
 
     const completed = bookings.filter((b) => b.status === 'completed');
-    const grossZar = completed.reduce((acc, b) => acc + b.fareZar, 0);
-    const platformFeeZar = completed.reduce((acc, b) => acc + b.platformFeeZar, 0);
+    const paidCompleted = completed.filter((b) => b.paymentStatus === 'paid');
+    const pendingPaymentZar = completed
+      .filter((b) => b.paymentStatus === 'pending')
+      .reduce((acc, b) => acc + b.fareZar, 0);
+    const grossZar = paidCompleted.reduce((acc, b) => acc + b.fareZar, 0);
+    const platformFeeZar = paidCompleted.reduce((acc, b) => acc + b.platformFeeZar, 0);
     const openIncidents = incidents.filter((i) => i.status !== 'resolved').length;
     const pendingDrivers = taxis.filter((t) => t.verificationStatus === 'pending').length;
     const pendingDocuments = driverDocuments.filter((d) => d.reviewStatus === 'pending').length;
@@ -150,6 +154,7 @@ export function AdminControl() {
       occupancyPct,
       grossZar,
       platformFeeZar,
+      pendingPaymentZar,
       completedCount: completed.length,
       openIncidents,
       pendingDrivers,
@@ -429,6 +434,9 @@ export function AdminControl() {
                 </div>
                 <div className="text-[11px] font-mono text-emerald-700 tabular-nums mt-1">
                   Platform fees: {formatZar(metrics.platformFeeZar)} ({platformConfig.commissionPercent}%)
+                </div>
+                <div className="text-[11px] font-mono text-amber-700 tabular-nums mt-1">
+                  Pending confirmation: {formatZar(metrics.pendingPaymentZar)}
                 </div>
               </div>
               <div className="p-4 rounded-2xl bg-white border border-slate-200">

@@ -20,6 +20,9 @@
     "lint:control": "npm --workspace=@drixgo/control run lint",
     "lint:passenger": "npm --workspace=@drixgo/passenger run lint",
     "lint:driver": "npm --workspace=@drixgo/driver run lint",
-    "lint": "npm run lint:shared && npm run lint:control && npm run lint:passenger && npm run lint:driver"
+    "lint": "npm run lint:shared && npm run lint:control && npm run lint:passenger && npm run lint:driver",
+    "preview:passenger": "npm --workspace=@drixgo/passenger run start -- --lan",
+    "preview:driver": "npm --workspace=@drixgo/driver run start -- --lan",
+    "preview:control:dev": "npm --workspace=@drixgo/control run dev"
   }
 }

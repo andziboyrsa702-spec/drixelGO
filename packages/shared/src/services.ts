@@ -772,6 +772,24 @@ export async function updateTaxiOccupancyAtomic(
   }
 }
 
+export async function applyQueuedTaxiSeatChange(taxiId:string,eventId:string,delta:1|-1):Promise<void>{
+  const user=getActiveAuth().currentUser;
+  if(!user)throw new Error('Sign in to sync seat changes.');
+  await runTransaction(db,async tx=>{
+    const eventRef=doc(db,'seatChangeEvents',eventId);
+    const eventSnap=await tx.get(eventRef);
+    if(eventSnap.exists())return;
+    const taxiRef=doc(db,'taxis',taxiId);
+    const taxiSnap=await tx.get(taxiRef);
+    if(!taxiSnap.exists())throw new Error('Vehicle no longer exists.');
+    const taxi=taxiSnap.data() as TaxiVehicle;
+    if(taxi.driverUid!==user.uid)throw new Error('Only the registered driver can sync this seat change.');
+    const next=Math.max(0,Math.min(taxi.capacity-(taxi.reservedSeats??0),taxi.occupiedSeats+delta));
+    tx.update(taxiRef,{occupiedSeats:next,availableSeats:taxi.capacity-next-(taxi.reservedSeats??0),occupancyStatus:computeOccupancyStatus(next+(taxi.reservedSeats??0),taxi.capacity),updatedAt:serverTimestamp()});
+    tx.set(eventRef,{id:eventId,taxiId,driverUid:user.uid,delta,createdAt:serverTimestamp()});
+  });
+}
+
 export async function updateTaxiLocationAndRoute(
   taxiId: string,
   updates: Partial<{

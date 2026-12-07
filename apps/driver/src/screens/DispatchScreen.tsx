@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Linking,
   Modal,
   Platform,
@@ -13,6 +14,7 @@ import {
   View,
 } from 'react-native';
 import * as Location from 'expo-location';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import {
   completeTripAndReleaseSeat,
@@ -59,6 +61,8 @@ export function DispatchScreen({
   } = useDriver();
 
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [pendingSeatChanges,setPendingSeatChanges]=useState(0);
+  const [undoState,setUndoState]=useState<{capacity:number;occupiedSeats:number;acceptingRequests:boolean}|null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
   const [pinInputs, setPinInputs] = useState<Record<string, string>>({});
   const [gpsBroadcast, setGpsBroadcast] = useState(false);
@@ -229,6 +233,38 @@ export function DispatchScreen({
     };
   }, [driverLocation, activeTaxi, routeTarget, roadRoute, detectedHubs]);
 
+  const SEAT_QUEUE_KEY='@drixgo/driver-seat-queue-v1';
+  const queueSeatChange=async(kind:'plus'|'minus',taxiId:string)=>{
+    const raw=await AsyncStorage.getItem(SEAT_QUEUE_KEY);
+    const queue=raw?JSON.parse(raw):[];
+    queue.push({id:String(Date.now())+'-'+String(Math.random()),kind,taxiId});
+    await AsyncStorage.setItem(SEAT_QUEUE_KEY,JSON.stringify(queue));
+    setPendingSeatChanges(queue.length);
+    setFeedback({type:'err',msg:'Offline: saved on this device. Passenger availability remains server-confirmed until sync.'});
+  };
+  const syncSeatQueue=async()=>{
+    const raw=await AsyncStorage.getItem(SEAT_QUEUE_KEY);
+    const queue=raw?JSON.parse(raw):[];
+    const remaining=[];
+    for(let i=0;i<queue.length;i++){
+      const item=queue[i];
+      try{await updateTaxiOccupancyAtomic(item.taxiId,(cur)=>({occupiedSeats:item.kind==='plus'?Math.min(cur.capacity-(cur.reservedSeats||0),cur.occupiedSeats+1):Math.max(0,cur.occupiedSeats-1)}));}
+      catch{remaining.push(...queue.slice(i));break;}
+    }
+    await AsyncStorage.setItem(SEAT_QUEUE_KEY,JSON.stringify(remaining));
+    setPendingSeatChanges(remaining.length);
+    if(queue.length>remaining.length)setFeedback({type:'ok',msg:String(queue.length-remaining.length)+' queued seat change(s) synced.'});
+  };
+  useEffect(()=>{
+    AsyncStorage.getItem(SEAT_QUEUE_KEY).then(raw=>setPendingSeatChanges(raw?JSON.parse(raw).length:0));
+    const sub=AppState.addEventListener('change',state=>{if(state==='active')void syncSeatQueue();});
+    const timer=setInterval(()=>{if(AppState.currentState==='active')void syncSeatQueue();},15000);
+    return()=>{sub.remove();clearInterval(timer);};
+  },[]);
+  const runSeatChange=async(kind:'plus'|'minus',fn:()=>Promise<void>)=>{
+    try{await fn();setFeedback({type:'ok',msg:kind==='plus'?'+1 passenger boarded.':'-1 passenger exited.'});}
+    catch(error){const message=error instanceof Error?error.message:String(error);if(/network|offline|unavailable|timeout|connection/i.test(message)){if(activeTaxi)await queueSeatChange(kind,activeTaxi.id);}else throw error;}
+  };
   const runAction = async (key: string, fn: () => Promise<void>, successMsg: string) => {
     setBusyId(key);
     setFeedback(null);
@@ -469,6 +505,7 @@ export function DispatchScreen({
         </View>
       </View>
 
+      {pendingSeatChanges>0&&<View style={styles.offlineQueue}><Text style={styles.offlineQueueText}>{pendingSeatChanges} seat change(s) waiting to sync. Passenger availability is unchanged until server confirmation.</Text><Pressable onPress={()=>void syncSeatQueue()}><Text style={styles.retryText}>Retry</Text></Pressable></View>}
       {/* Atomic Live Seat Capacity Control */}
       <View style={styles.card}>
         <View style={styles.cardHeaderRow}>
@@ -501,10 +538,7 @@ export function DispatchScreen({
             onPress={() =>
               void runAction(
                 'inc',
-                () =>
-                  updateTaxiOccupancyAtomic(activeTaxi.id, (cur) => ({
-                    occupiedSeats: cur.occupiedSeats + 1,
-                  })),
+                () => runSeatChange('plus',()=>updateTaxiOccupancyAtomic(activeTaxi.id,cur=>({occupiedSeats:cur.occupiedSeats+1}))),
                 '+1 passenger boarded.'
               )
             }
@@ -519,11 +553,7 @@ export function DispatchScreen({
             onPress={() =>
               void runAction(
                 'dec',
-                () =>
-                  updateTaxiOccupancyAtomic(activeTaxi.id, (cur) => ({
-                    occupiedSeats: Math.max(0, cur.occupiedSeats - 1),
-                    acceptingRequests: cur.isOnline,
-                  })),
+                () => runSeatChange('minus',()=>updateTaxiOccupancyAtomic(activeTaxi.id,cur=>({occupiedSeats:Math.max(0,cur.occupiedSeats-1),acceptingRequests:cur.isOnline}))),
                 '-1 passenger exited.'
               )
             }
@@ -930,6 +960,7 @@ const styles = StyleSheet.create({
   cardTitle: { fontSize: 17, fontWeight: '500', color: '#1A1A1A' },
   pauseChip: { backgroundColor: '#F3F4F6', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 },
   pauseChipText: { fontSize: 11, fontWeight: '700', color: '#111827' },
+  offlineQueue:{flexDirection:'row',alignItems:'center',gap:8,padding:10,borderRadius:10,backgroundColor:'#FFF4E0'},offlineQueueText:{flex:1,color:'#92400E',fontSize:12},retryText:{color:'#92400E',fontWeight:'700'},
   seatSummary:{flexDirection:'row',alignItems:'center',gap:12,paddingVertical:6},
   seatCount:{fontSize:36,fontWeight:'500',color:'#1A1A1A',minWidth:56},
   seatSummaryTitle:{fontSize:14,fontWeight:'500',color:'#1A1A1A'},

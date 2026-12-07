@@ -42,8 +42,13 @@ function PassengerShell() {
 
         <View style={styles.headerActions}>
           {firebaseUser && (
-            <Pressable onPress={() => setNotifOpen(true)} style={styles.iconBtn}>
-              <Ionicons name="notifications-outline" size={20} color={COLORS.white} />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'}
+              onPress={() => setNotifOpen(true)}
+              style={styles.iconBtn}
+            >
+              <Ionicons name="notifications-outline" size={20} color={COLORS.navy900} />
               {unreadCount > 0 && (
                 <View style={styles.badge}>
                   <Text style={styles.badgeText}>{unreadCount}</Text>
@@ -53,13 +58,15 @@ function PassengerShell() {
           )}
 
           <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={firebaseUser ? 'Open account' : 'Sign in'}
             onPress={() => setAuthModalOpen(true)}
             style={firebaseUser ? styles.profileBtn : styles.signInPill}
           >
             <Ionicons
               name="person"
               size={14}
-              color={COLORS.white}
+              color={firebaseUser ? COLORS.navy900 : COLORS.white}
             />
             <Text style={firebaseUser ? styles.profileBtnText : styles.signInPillText} numberOfLines={1}>
               {firebaseUser
@@ -207,7 +214,13 @@ const styles = StyleSheet.create({
   },
   rolePillText: { color: COLORS.slate600, fontSize: 9, fontWeight: '500', letterSpacing: 0.8 },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  iconBtn: { padding: 8, position: 'relative' },
+  iconBtn: {
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
   badge: {
     position: 'absolute',
     top: 3,
@@ -222,9 +235,9 @@ const styles = StyleSheet.create({
   },
   badgeText: { color: COLORS.white, fontSize: 10, fontWeight: '800' },
   profileBtn: {
-    backgroundColor: 'rgba(255,255,255,0.14)',
+    backgroundColor: COLORS.slate100,
     paddingHorizontal: 12,
-    height: 34,
+    minHeight: 44,
     borderRadius: 8,
     flexDirection: 'row',
     alignItems: 'center',
@@ -235,7 +248,7 @@ const styles = StyleSheet.create({
   signInPill: {
     backgroundColor: COLORS.lime,
     paddingHorizontal: 14,
-    height: 34,
+    minHeight: 44,
     borderRadius: 8,
     flexDirection: 'row',
     alignItems: 'center',

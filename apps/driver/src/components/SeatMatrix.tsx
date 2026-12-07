@@ -6,22 +6,25 @@ import { COLORS } from '../theme';
 export function SeatMatrix({
   capacity,
   occupiedSeats,
+  reservedSeats = 0,
 }: {
   capacity: number;
   occupiedSeats: number;
+  reservedSeats?: number;
 }) {
   const safeCap = Math.max(4, Math.min(30, capacity));
   const safeOcc = Math.max(0, Math.min(safeCap, occupiedSeats));
-  const available = safeCap - safeOcc;
-  const status = computeOccupancyStatus(safeOcc, safeCap);
+  const safeReserved = Math.max(0, Math.min(safeCap - safeOcc, reservedSeats));
+  const available = safeCap - safeOcc - safeReserved;
+  const status = computeOccupancyStatus(safeOcc + safeReserved, safeCap);
   const meta = getOccupancyMeta(status);
-  const pct = Math.round((safeOcc / safeCap) * 100);
+  const pct = Math.round(((safeOcc + safeReserved) / safeCap) * 100);
 
   return (
     <View style={styles.container}>
       <View style={styles.headerRow}>
         <Text style={[styles.statusText, { color: meta.textHex }]}>
-          {meta.shortLabel} · {safeOcc}/{safeCap} onboard
+          {meta.shortLabel} · {safeOcc} onboard · {safeReserved} reserved
         </Text>
         <Text style={styles.availText}>
           {available} {available === 1 ? 'seat' : 'seats'} open
@@ -35,15 +38,16 @@ export function SeatMatrix({
       <View style={styles.grid}>
         {Array.from({ length: safeCap }).map((_, idx) => {
           const isOccupied = idx < safeOcc;
+          const isReserved = !isOccupied && idx < safeOcc + safeReserved;
           return (
             <View
               key={idx}
-              style={[styles.seatCell, isOccupied ? styles.seatOccupied : styles.seatOpen]}
+              style={[styles.seatCell, isOccupied ? styles.seatOccupied : isReserved ? styles.seatReserved : styles.seatOpen]}
             >
               <Text
                 style={[
                   styles.seatNumber,
-                  isOccupied ? styles.seatNumberOccupied : styles.seatNumberOpen,
+                  isOccupied ? styles.seatNumberOccupied : isReserved ? styles.seatNumberReserved : styles.seatNumberOpen,
                 ]}
               >
                 {idx + 1}
@@ -77,6 +81,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   seatOccupied: { backgroundColor: COLORS.navy900 },
+  seatReserved: { backgroundColor: '#F59E0B', borderWidth: 1, borderColor: '#B45309' },
   seatOpen: {
     backgroundColor: COLORS.lime,
     borderWidth: 1,
@@ -84,5 +89,6 @@ const styles = StyleSheet.create({
   },
   seatNumber: { fontSize: 10, fontWeight: '700' },
   seatNumberOccupied: { color: COLORS.slate300 },
+  seatNumberReserved: { color: '#111827' },
   seatNumberOpen: { color: COLORS.white },
 });

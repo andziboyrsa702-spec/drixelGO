@@ -2,7 +2,7 @@ name: DrixGO Android cloud APKs
 
 on:
   push:
-    branches: [feat/local-android-preview]
+    branches: [feat/local-android-preview, "work/**"]
   workflow_dispatch:
 
 permissions:

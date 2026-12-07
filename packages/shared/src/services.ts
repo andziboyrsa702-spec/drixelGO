@@ -204,9 +204,24 @@ export async function requestTaxiSeat(params: {
       if (!taxi.isOnline || !taxi.acceptingRequests) {
         throw new Error('This taxi is currently offline or paused for new requests.');
       }
-      if (taxi.availableSeats < seats) {
+
+      const existingDriverBookings = await tx.get(
+        query(collection(db, 'bookings'), where('driverUid', '==', taxi.driverUid))
+      );
+      const alreadyReserved = existingDriverBookings.docs.reduce((total, item) => {
+        const existingBooking = item.data() as SeatBooking;
+        if (
+          existingBooking.taxiId === taxi.id &&
+          ['accepted', 'arrived'].includes(existingBooking.status)
+        ) {
+          return total + existingBooking.seatsRequested;
+        }
+        return total;
+      }, 0);
+      const availableForRequest = taxi.availableSeats - alreadyReserved;
+      if (availableForRequest < seats) {
         throw new Error(
-          `Only ${taxi.availableSeats} seat(s) left on ${taxi.registrationPlate}. Please reduce seats or pick another taxi.`
+          `Only ${Math.max(0, availableForRequest)} unreserved seat(s) left on ${taxi.registrationPlate}. Please reduce seats or pick another taxi.`
         );
       }
 

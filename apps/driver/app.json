@@ -17,7 +17,10 @@
       "bundleIdentifier": "com.drixgo.driver",
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "DrixGO Driver broadcasts your live minibus GPS location to nearby passengers and DrixGO Control.",
-        "NSLocationAlwaysAndWhenInUseUsageDescription": "DrixGO Driver updates your live taxi location while you are online on a route."
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "DrixGO Driver updates your live taxi location while you are online on a route.",
+        "UIBackgroundModes": [
+          "location"
+        ]
       }
     },
     "android": {
@@ -29,7 +32,10 @@
       "permissions": [
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION",
-        "android.permission.RECORD_AUDIO"
+        "android.permission.RECORD_AUDIO",
+        "android.permission.ACCESS_BACKGROUND_LOCATION",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_LOCATION"
       ],
       "config": {
         "googleMaps": {
@@ -41,7 +47,11 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Allow DrixGO Driver to broadcast your live taxi position to passengers on your route."
+          "locationWhenInUsePermission": "Allow DrixGO Driver to broadcast your live taxi position to passengers on your route.",
+          "locationAlwaysAndWhenInUsePermission": "Allow DrixGO Driver to keep sharing your taxi position while you are online, even when the app is minimized.",
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true,
+          "isIosBackgroundLocationEnabled": true
         }
       ],
       [

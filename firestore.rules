@@ -530,6 +530,48 @@ service cloud.firestore {
       allow delete: if isValidId(docId) && isAdmin();
     }
 
+    // 6b. PRIVACY-SAFE SEAT RESERVATIONS
+    // Contains capacity metadata only; never exposes passenger names, locations or boarding PINs.
+    match /seatReservations/{reservationId} {
+      allow get, list: if isSignedIn() && isValidId(reservationId);
+
+      allow create: if isSignedIn()
+        && isValidId(reservationId)
+        && incoming().keys().hasAll(['id', 'taxiId', 'driverUid', 'seats', 'status', 'createdAt'])
+        && incoming().keys().hasOnly(['id', 'taxiId', 'driverUid', 'seats', 'status', 'createdAt'])
+        && incoming().id == reservationId
+        && isValidId(incoming().taxiId)
+        && incoming().driverUid == request.auth.uid
+        && incoming().seats is number
+        && incoming().seats >= 1
+        && incoming().seats <= 4
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/bookings/$(reservationId))
+        && getAfter(/databases/$(database)/documents/bookings/$(reservationId)).data.driverUid == request.auth.uid
+        && getAfter(/databases/$(database)/documents/bookings/$(reservationId)).data.taxiId == incoming().taxiId
+        && getAfter(/databases/$(database)/documents/bookings/$(reservationId)).data.seatsRequested == incoming().seats
+        && getAfter(/databases/$(database)/documents/bookings/$(reservationId)).data.status == 'accepted';
+
+      allow update: if false;
+
+      allow delete: if isAdmin()
+        || (
+          isSignedIn()
+          && existsAfter(/databases/$(database)/documents/bookings/$(reservationId))
+          && (
+            (
+              getAfter(/databases/$(database)/documents/bookings/$(reservationId)).data.driverUid == request.auth.uid
+              && getAfter(/databases/$(database)/documents/bookings/$(reservationId)).data.status == 'in_progress'
+            )
+            || (
+              getAfter(/databases/$(database)/documents/bookings/$(reservationId)).data.passengerUid == request.auth.uid
+              && getAfter(/databases/$(database)/documents/bookings/$(reservationId)).data.status == 'cancelled'
+            )
+          )
+        );
+    }
+
     // 7. BOOKINGS (Real-Time Seat Requests & Trip Lifecycle)
     match /bookings/{bookingId} {
       allow get: if isValidId(bookingId) && isSignedIn() && (

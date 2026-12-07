@@ -12,6 +12,15 @@ import { usePassenger } from '../context/PassengerContext';
 import { COLORS } from '../theme';
 import { PayFastCheckout } from '../components/PayFastCheckout';
 
+const BOOKING_STEPS = [
+  { key: 'requested', label: 'Requested' },
+  { key: 'accepted', label: 'Accepted' },
+  { key: 'arrived', label: 'Arrived' },
+  { key: 'boarded', label: 'Boarded' },
+  { key: 'in_progress', label: 'On trip' },
+  { key: 'completed', label: 'Done' },
+] as const;
+
 export function TripsScreen() {
   const { firebaseUser, bookings, taxis, userLocation, gpsLive, setAuthModalOpen } = usePassenger();
   const [checkoutBookingId, setCheckoutBookingId] = useState<string | null>(null);
@@ -65,6 +74,22 @@ export function TripsScreen() {
           <Text style={styles.addr}>
             {b.pickupAddress} → {b.destinationAddress}
           </Text>
+          {['rejected', 'cancelled', 'expired'].includes(b.status) ? (
+            <View style={styles.terminalStatus}><Text style={styles.terminalStatusText}>Booking {b.status}. No further trip actions are available.</Text></View>
+          ) : (
+            <View style={styles.progressTrack}>
+              {BOOKING_STEPS.map((step, index) => {
+                const currentIndex = BOOKING_STEPS.findIndex((item) => item.key === b.status);
+                const complete = currentIndex >= index;
+                return (
+                  <View key={step.key} style={styles.progressStep}>
+                    <View style={[styles.progressDot, complete && styles.progressDotDone]} />
+                    <Text style={[styles.progressLabel, complete && styles.progressLabelDone]}>{step.label}</Text>
+                  </View>
+                );
+              })}
+            </View>
+          )}
           {['requested', 'accepted', 'arrived', 'boarded', 'in_progress'].includes(b.status) && (() => {
             const liveTaxi = taxis.find((taxi) => taxi.id === b.taxiId);
             const distanceKm = liveTaxi && gpsLive
@@ -200,6 +225,14 @@ const styles = StyleSheet.create({
   },
   statusText: { fontSize: 10, fontWeight: '800', color: COLORS.navy800 },
   route: { fontSize: 13, fontWeight: '700', color: COLORS.navy800 },
+  progressTrack: { flexDirection: 'row', justifyContent: 'space-between', gap: 3, marginTop: 8, paddingVertical: 8 },
+  progressStep: { flex: 1, alignItems: 'center', gap: 5 },
+  progressDot: { width: 9, height: 9, borderRadius: 5, backgroundColor: COLORS.slate300 },
+  progressDotDone: { backgroundColor: COLORS.emerald600 },
+  progressLabel: { fontSize: 8, color: COLORS.slate400, textAlign: 'center' },
+  progressLabelDone: { color: COLORS.navy900, fontWeight: '800' },
+  terminalStatus: { padding: 10, borderRadius: 9, backgroundColor: COLORS.slate100 },
+  terminalStatusText: { fontSize: 11, color: COLORS.slate700, fontWeight: '700' },
   trackingCard: { marginTop: 8, padding: 12, borderRadius: 12, backgroundColor: '#EEF2F7', gap: 5 },
   trackingTop: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   trackingTitle: { flex: 1, fontSize: 12, fontWeight: '800', color: COLORS.navy900 },

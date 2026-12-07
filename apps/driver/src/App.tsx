@@ -16,7 +16,7 @@ import { COLORS } from './theme';
 type DriverTab = 'dispatch' | 'earnings' | 'vehicle';
 
 function DriverShell() {
-  const { firebaseUser, userProfile, setAuthModalOpen, notifications } = useDriver();
+  const { firebaseUser, userProfile, setAuthModalOpen, notifications, myTaxis } = useDriver();
   const isOperator = userProfile?.role === 'operator';
 
   const [tab, setTab] = useState<DriverTab>('dispatch');
@@ -123,6 +123,7 @@ function DriverShell() {
         </Pressable>
       </View>}
 
+      {firebaseUser && <Pressable accessibilityRole="button" accessibilityLabel="Emergency SOS" onPress={() => setSosState({open:true,taxiId:selectedTaxiId || myTaxis[0]?.id})} style={styles.globalSos}><Ionicons name="alert-circle" size={18} color="#FFFFFF"/><Text style={styles.globalSosText}>SOS</Text></Pressable>}
       <AuthModal />
       <NotificationsModal open={notifOpen} onClose={() => setNotifOpen(false)} />
       <SosModal
@@ -239,6 +240,8 @@ const styles = StyleSheet.create({
   },
   signInPillText: { color: COLORS.white, fontSize: 12, fontWeight: '700' },
   body: { flex: 1, backgroundColor: COLORS.surface },
+  globalSos:{position:'absolute',right:16,bottom:76,zIndex:30,minWidth:64,height:48,borderRadius:24,backgroundColor:COLORS.red600,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:5,paddingHorizontal:14,elevation:5},
+  globalSosText:{color:'#fff',fontSize:12,fontWeight:'700'},
   tabBar: {
     height: 60,
     backgroundColor: COLORS.white,

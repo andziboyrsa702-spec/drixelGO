@@ -173,7 +173,7 @@ export function DiscoverScreen({
     // Only present vehicles that can actually accept this passenger's seat request.
     // Online-but-paused and full vehicles must not be offered as bookable options.
     return taxis
-      .filter((t) => t.isOnline && t.acceptingRequests && t.availableSeats > 0)
+      .filter((t) => t.isOnline && t.acceptingRequests && t.availableSeats >= seatsToBook)
       .map((t) => {
         const pickupDistKm = haversineDistanceKm(pickup.lat, pickup.lng, t.lat, t.lng);
         const pickupEtaMin = estimateEtaMinutes(pickupDistKm);
@@ -188,7 +188,7 @@ export function DiscoverScreen({
         };
       })
       .sort((a, b) => a.pickupDistKm - b.pickupDistKm);
-  }, [taxis, pickup.lat, pickup.lng, roadRoute]);
+  }, [taxis, pickup.lat, pickup.lng, roadRoute, seatsToBook]);
 
   // Auto-select nearest available taxi when destination is picked
   useEffect(() => {

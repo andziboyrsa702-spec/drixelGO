@@ -123,7 +123,7 @@ export function AdminControl() {
   const metrics = useMemo(() => {
     const onlineTaxis = taxis.filter((t) => t.isOnline && t.verificationStatus === 'approved');
     const totalCap = onlineTaxis.reduce((acc, t) => acc + t.capacity, 0);
-    const totalOcc = onlineTaxis.reduce((acc, t) => acc + t.occupiedSeats, 0);
+    const totalOcc = onlineTaxis.reduce((acc, t) => acc + t.occupiedSeats + (t.reservedSeats ?? 0), 0);
     const occupancyPct = totalCap > 0 ? Math.round((totalOcc / totalCap) * 100) : 0;
 
     const completed = bookings.filter((b) => b.status === 'completed');
@@ -143,7 +143,8 @@ export function AdminControl() {
     const occupancyByTaxi = onlineTaxis.map((t) => ({
       plate: t.registrationPlate,
       occupied: t.occupiedSeats,
-      available: t.availableSeats,
+      reserved: t.reservedSeats ?? 0,
+      available: Math.max(0, t.availableSeats - (t.reservedSeats ?? 0)),
     }));
 
     return {
@@ -477,6 +478,7 @@ export function AdminControl() {
                         <YAxis dataKey="plate" type="category" width={78} tick={{ fontSize: 10 }} />
                         <Tooltip />
                         <Bar dataKey="occupied" stackId="a" fill="#18181B" name="Occupied" />
+                        <Bar dataKey="reserved" stackId="a" fill="#D97706" name="Reserved" />
                         <Bar dataKey="available" stackId="a" fill="#15803D" name="Available" />
                       </BarChart>
                     </ResponsiveContainer>
@@ -536,8 +538,11 @@ export function AdminControl() {
                             <div className="font-bold text-zinc-900">
                               {t.occupiedSeats}/{t.capacity}
                             </div>
+                            <div className="text-[11px] font-sans font-semibold text-amber-700">
+                              {t.reservedSeats ?? 0} reserved
+                            </div>
                             <div className={`text-[11px] font-sans font-semibold ${occ.textColor}`}>
-                              {t.availableSeats} free
+                              {Math.max(0, t.availableSeats - (t.reservedSeats ?? 0))} free to book
                             </div>
                           </td>
                           <td className="py-3 px-4 capitalize font-semibold text-zinc-900">

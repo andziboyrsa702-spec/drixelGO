@@ -33,10 +33,12 @@ This checklist is the acceptance plan for the Passenger, Driver and Control appl
 ## Background GPS and push notifications
 
 - [ ] Android: grant foreground and background location; go online; minimize/lock the app; confirm Firestore coordinates continue updating.
+- [ ] Verify background task rehydrates the active taxi ID after process restart and does not continue writing after offline/sign-out.
 - [ ] iOS: grant Always location permission; go online; background the app; confirm location updates continue under the configured background mode.
 - [ ] Confirm the native foreground-service notification is visible on Android while background GPS is active.
 - [ ] Go offline and sign out; confirm background location stops and the taxi stops accepting requests.
 - [ ] Test incoming ride push while foregrounded, backgrounded and app-terminated on real Android and iOS devices.
+- [ ] Verify each notification has one delivery attempt identity, retry handling, ticket/receipt state, and no duplicate user-visible alerts.
 - [ ] Confirm channel/sound/vibration, notification tap-through, token refresh, Expo ticket status and receipt reconciliation.
 - [ ] Test denied/revoked notification permissions, missing APNs/FCM credentials, invalid tokens, network loss and retry behavior.
 - [ ] Never claim guaranteed push delivery when OS permissions or provider credentials are unavailable.

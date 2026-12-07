@@ -52,6 +52,7 @@ export function DispatchScreen({
     setAuthModalOpen,
     driverLocation,
     myTaxis,
+    driverDocuments,
     detectedHubs,
     bookings,
     dataLoading,
@@ -311,6 +312,12 @@ export function DispatchScreen({
   }
 
   const isApproved = activeTaxi.verificationStatus === 'approved';
+  const activeKyc = driverDocuments.find((document) => document.taxiId === activeTaxi.id);
+  const hasValidKyc = Boolean(
+    activeKyc?.reviewStatus === 'verified' &&
+    activeKyc.licenceExpiryAt &&
+    activeKyc.licenceExpiryAt.toMillis() >= Date.now()
+  );
 
   return (
     <ScrollView style={styles.root} contentContainerStyle={styles.content}>
@@ -376,6 +383,16 @@ export function DispatchScreen({
         </View>
       )}
 
+      {isApproved && !hasValidKyc && (
+        <View style={styles.pendingBanner}>
+          <Ionicons name="alert-circle-outline" size={18} color="#92400E" />
+          <Text style={styles.pendingText}>
+            Your PrDP/licence record is not verified, is expired, or needs to be re-submitted.
+            DrixGO will keep this vehicle offline until Control approves a valid document.
+          </Text>
+        </View>
+      )}
+
       {/* Online / GPS / Destination Command Card */}
       <View style={styles.commandCard}>
         <View style={styles.commandTop}>
@@ -409,7 +426,7 @@ export function DispatchScreen({
 
         <View style={styles.toggleRow}>
           <Pressable
-            disabled={!isApproved || busyId === 'online'}
+            disabled={!isApproved || !hasValidKyc && !activeTaxi.isOnline || busyId === 'online'}
             onPress={() =>
               void runAction(
                 'online',

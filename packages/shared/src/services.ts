@@ -260,14 +260,6 @@ export async function requestTaxiSeat(params: {
       return bookingData;
     });
 
-    await createNotification({
-      recipientUid: createdBooking.driverUid,
-      title: `New Seat Request (${createdBooking.seatsRequested} seat${createdBooking.seatsRequested > 1 ? 's' : ''})`,
-      body: `${createdBooking.passengerName} at ${createdBooking.pickupAddress} → ${createdBooking.destinationAddress} (R${createdBooking.fareZar.toFixed(0)}).`,
-      type: 'booking',
-      bookingId: createdBooking.id,
-    });
-
     return createdBooking;
   } catch (error) {
     if (error instanceof Error && !error.message.includes('Missing or insufficient permissions')) {
@@ -355,25 +347,8 @@ export async function driverRespondToBooking(
     });
 
     if (result.expired) {
-      await createNotification({
-        recipientUid: result.booking.passengerUid,
-        title: 'Seat Request Expired',
-        body: 'No driver accepted your request before the response window ended. Please choose another available vehicle.',
-        type: 'booking',
-        bookingId,
-      });
       throw new Error('This request expired before acceptance.');
     }
-
-    await createNotification({
-      recipientUid: result.booking.passengerUid,
-      title: accept ? 'Seat Request Accepted' : 'Seat Request Declined',
-      body: accept
-        ? `${result.booking.registrationPlate} is heading to your pickup point. Boarding PIN: ${result.booking.boardingPin}.`
-        : `${result.booking.registrationPlate} could not take your request. Choose another nearby taxi.`,
-      type: 'booking',
-      bookingId,
-    });
   } catch (error) {
     if (error instanceof Error && !error.message.includes('Missing or insufficient permissions')) {
       throw error;
@@ -388,13 +363,6 @@ export async function driverMarkArrived(bookingId: string, passengerUid: string,
     await updateDoc(doc(db, 'bookings', bookingId), {
       status: 'arrived',
       updatedAt: serverTimestamp(),
-    });
-    await createNotification({
-      recipientUid: passengerUid,
-      title: 'Your Taxi Has Arrived',
-      body: `${plate} is at your pickup point. Share your 4-digit PIN when boarding.`,
-      type: 'boarding',
-      bookingId,
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
@@ -467,13 +435,6 @@ export async function completeTripAndReleaseSeat(bookingId: string): Promise<voi
       return b;
     });
 
-    await createNotification({
-      recipientUid: booking.passengerUid,
-      title: 'Trip Completed',
-      body: `Arrived at ${booking.destinationAddress}. Fare: R${booking.fareZar.toFixed(2)}. Payment remains pending until confirmed by the payment provider or an authorised process.`,
-      type: 'payout',
-      bookingId,
-    });
   } catch (error) {
     if (error instanceof Error && !error.message.includes('Missing or insufficient permissions')) {
       throw error;
@@ -514,13 +475,6 @@ export async function driverConfirmCashPayment(bookingId: string): Promise<void>
       return current;
     });
 
-    await createNotification({
-      recipientUid: booking.passengerUid,
-      title: 'Cash Payment Confirmed',
-      body: `Your cash payment of R${booking.fareZar.toFixed(2)} was confirmed by the driver.`,
-      type: 'payout',
-      bookingId,
-    });
     await writeAuditLog({
       actorUid: currentUid,
       actorEmail: getActiveAuth().currentUser?.email || '',
@@ -583,13 +537,6 @@ export async function cancelBookingByPassenger(
       }
     });
 
-    await createNotification({
-      recipientUid: booking.driverUid,
-      title: 'Seat Request Cancelled',
-      body: `${booking.passengerName} cancelled their request on ${booking.registrationPlate}.`,
-      type: 'booking',
-      bookingId: booking.id,
-    });
   } catch (error) {
     if (error instanceof Error && !error.message.includes('Missing or insufficient permissions')) {
       throw error;

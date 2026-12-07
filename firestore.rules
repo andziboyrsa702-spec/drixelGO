@@ -154,7 +154,8 @@ service cloud.firestore {
           'capacity', 'occupiedSeats', 'availableSeats', 'occupancyStatus',
           'isOnline', 'acceptingRequests', 'verificationStatus',
           'routeId', 'routeName', 'destinationName', 'fareZar',
-          'lat', 'lng', 'heading', 'currentRankId', 'createdAt', 'updatedAt'
+          'lat', 'lng', 'heading', 'currentRankId', 'reservedSeats',
+          'lastReservationBookingId', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
         && isValidId(data.driverUid)
@@ -167,6 +168,12 @@ service cloud.firestore {
         && data.capacity is number && data.capacity >= 4 && data.capacity <= 30
         && data.occupiedSeats is number && data.occupiedSeats >= 0 && data.occupiedSeats <= data.capacity
         && data.availableSeats is number && data.availableSeats == (data.capacity - data.occupiedSeats)
+        && (!data.keys().hasAny(['reservedSeats']) || (
+          data.reservedSeats is number
+          && data.reservedSeats >= 0
+          && data.reservedSeats <= data.availableSeats
+        ))
+        && (!data.keys().hasAny(['lastReservationBookingId']) || isValidId(data.lastReservationBookingId))
         && data.occupancyStatus in ['empty', 'few_seats', 'almost_full', 'full']
         && data.isOnline is bool
         && data.acceptingRequests is bool
@@ -470,8 +477,9 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          isAdmin() || (
-            // Action: Driver live GPS, occupancy, online status & route assignment
+          isAdmin()
+          || (
+            // Normal driver updates: GPS, route, online status and physical occupancy.
             existing().driverUid == request.auth.uid
             && incoming().driverUid == existing().driverUid
             && incoming().verificationStatus == existing().verificationStatus
@@ -481,6 +489,51 @@ service cloud.firestore {
               'destinationName', 'fareZar', 'lat', 'lng', 'heading',
               'currentRankId', 'updatedAt'
             ])
+          )
+          || (
+            // Seat reservation counter changes must correspond to the booking transition in the same transaction.
+            incoming().driverUid == existing().driverUid
+            && incoming().verificationStatus == existing().verificationStatus
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'reservedSeats', 'lastReservationBookingId', 'updatedAt'
+            ])
+            && isValidId(incoming().lastReservationBookingId)
+            && existsAfter(/databases/$(database)/documents/bookings/$(incoming().lastReservationBookingId))
+            && getAfter(/databases/$(database)/documents/bookings/$(incoming().lastReservationBookingId)).data.taxiId == taxiId
+            && (
+              (
+                existing().driverUid == request.auth.uid
+                && getAfter(/databases/$(database)/documents/bookings/$(incoming().lastReservationBookingId)).data.driverUid == request.auth.uid
+                && getAfter(/databases/$(database)/documents/bookings/$(incoming().lastReservationBookingId)).data.status == 'accepted'
+                && incoming().reservedSeats == existing().get('reservedSeats', 0)
+                  + getAfter(/databases/$(database)/documents/bookings/$(incoming().lastReservationBookingId)).data.seatsRequested
+                && existing().availableSeats - existing().get('reservedSeats', 0)
+                  >= getAfter(/databases/$(database)/documents/bookings/$(incoming().lastReservationBookingId)).data.seatsRequested
+              )
+              || (
+                existing().driverUid == request.auth.uid
+                && getAfter(/databases/$(database)/documents/bookings/$(incoming().lastReservationBookingId)).data.driverUid == request.auth.uid
+                && getAfter(/databases/$(database)/documents/bookings/$(incoming().lastReservationBookingId)).data.status == 'in_progress'
+                && incoming().reservedSeats == (
+                  existing().get('reservedSeats', 0)
+                    >= getAfter(/databases/$(database)/documents/bookings/$(incoming().lastReservationBookingId)).data.seatsRequested
+                  ? existing().get('reservedSeats', 0)
+                    - getAfter(/databases/$(database)/documents/bookings/$(incoming().lastReservationBookingId)).data.seatsRequested
+                  : 0
+                )
+              )
+              || (
+                getAfter(/databases/$(database)/documents/bookings/$(incoming().lastReservationBookingId)).data.passengerUid == request.auth.uid
+                && getAfter(/databases/$(database)/documents/bookings/$(incoming().lastReservationBookingId)).data.status == 'cancelled'
+                && incoming().reservedSeats == (
+                  existing().get('reservedSeats', 0)
+                    >= getAfter(/databases/$(database)/documents/bookings/$(incoming().lastReservationBookingId)).data.seatsRequested
+                  ? existing().get('reservedSeats', 0)
+                    - getAfter(/databases/$(database)/documents/bookings/$(incoming().lastReservationBookingId)).data.seatsRequested
+                  : 0
+                )
+              )
+            )
           )
         );
 
@@ -562,7 +615,9 @@ service cloud.firestore {
             && get(/databases/$(database)/documents/taxis/$(incoming().taxiId)).data.verificationStatus == 'approved'
             && get(/databases/$(database)/documents/taxis/$(incoming().taxiId)).data.isOnline == true
             && get(/databases/$(database)/documents/taxis/$(incoming().taxiId)).data.acceptingRequests == true
-            && get(/databases/$(database)/documents/taxis/$(incoming().taxiId)).data.availableSeats >= incoming().seatsRequested
+            && get(/databases/$(database)/documents/taxis/$(incoming().taxiId)).data.availableSeats
+              - get(/databases/$(database)/documents/taxis/$(incoming().taxiId)).data.get('reservedSeats', 0)
+              >= incoming().seatsRequested
           )
         );
 
@@ -590,7 +645,9 @@ service cloud.firestore {
                 && get(/databases/$(database)/documents/taxis/$(existing().taxiId)).data.verificationStatus == 'approved'
                 && get(/databases/$(database)/documents/taxis/$(existing().taxiId)).data.isOnline == true
                 && get(/databases/$(database)/documents/taxis/$(existing().taxiId)).data.acceptingRequests == true
-                && get(/databases/$(database)/documents/taxis/$(existing().taxiId)).data.availableSeats >= existing().seatsRequested
+                && get(/databases/$(database)/documents/taxis/$(existing().taxiId)).data.availableSeats
+                  - get(/databases/$(database)/documents/taxis/$(existing().taxiId)).data.get('reservedSeats', 0)
+                  >= existing().seatsRequested
               )
             )
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancelReason', 'updatedAt'])

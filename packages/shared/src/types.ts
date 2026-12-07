@@ -117,6 +117,15 @@ export interface DriverDocument {
   updatedAt?: Timestamp | null;
 }
 
+export interface SeatReservation {
+  id: string;
+  taxiId: string;
+  driverUid: string;
+  seats: number;
+  status: 'active';
+  createdAt?: Timestamp | null;
+}
+
 export interface SeatBooking {
   id: string;
   passengerUid: string;

@@ -46,6 +46,14 @@ export function VehicleScreen() {
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [kycStep, setKycStep] = useState(0);
   const licenceCodes = ['A1','A','B','C1','C','EB','EC1','EC'];
+  const vehicleModels = [
+    { label: 'Nissan E20 / E23', era: '1980s–early 1990s', years: '1980–1994', value: 'Nissan E20 / E23' },
+    { label: 'Toyota HiAce (H50 / H100)', era: '1990s', years: '1990–2004', value: 'Toyota HiAce H50 / H100' },
+    { label: 'Toyota Quantum (H200)', era: '2005–2018', years: '2005–2018', value: 'Toyota Quantum H200' },
+    { label: 'Toyota Quantum (H300)', era: '2019–current', years: '2019–current', value: 'Toyota Quantum H300' },
+    { label: 'Hyundai H1 / Starex', era: '2000s–2020s', years: '2000–2022', value: 'Hyundai H1 / Starex' },
+    { label: 'Mercedes-Benz Sprinter', era: '1990s–current', years: '1995–current', value: 'Mercedes-Benz Sprinter' },
+  ];
 
   if (!firebaseUser) {
     return (
@@ -224,13 +232,24 @@ export function VehicleScreen() {
           placeholder="Vehicle plate number"
         />
 
-        <Text style={styles.label}>Vehicle Make & Model</Text>
-        <TextInput
-          style={styles.input}
-          value={model}
-          onChangeText={setModel}
-          placeholder="e.g. Toyota Quantum / Sprinter / Sedan"
-        />
+        <Text style={styles.label}>Choose your taxi model</Text>
+        <Text style={styles.helper}>Select the closest matching model. DrixGO will keep the exact registration and model details you submit for verification.</Text>
+        <View style={styles.modelChoices}>
+          {vehicleModels.map((item) => (
+            <Pressable key={item.value} onPress={() => setModel(item.value)} style={[styles.modelChoice, model === item.value && styles.modelChoiceActive]}>
+              <Text style={[styles.modelChoiceTitle, model === item.value && styles.modelChoiceTitleActive]}>{item.label}</Text>
+              <Text style={[styles.modelChoiceEra, model === item.value && styles.modelChoiceTitleActive]}>{item.era} · {item.years}</Text>
+            </Pressable>
+          ))}
+        </View>
+        {model ? (
+          <View style={styles.platePreview}>
+            <Text style={styles.previewLabel}>VEHICLE REGISTRATION PREVIEW</Text>
+            <Text style={styles.previewModel}>{model}</Text>
+            <View style={styles.previewPlate}><Text style={styles.previewPlateText}>{plate.trim().toUpperCase() || 'ENTER PLATE'}</Text><Text style={styles.previewCountry}>ZA</Text></View>
+            <Text style={styles.helper}>The plate shown here is the one you entered. DrixGO Control must verify it against the submitted vehicle evidence.</Text>
+          </View>
+        ) : null}
 
         <View style={styles.row2}>
           <View style={{ flex: 1 }}>
@@ -364,6 +383,18 @@ const styles = StyleSheet.create({
   statusPill: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: 999 },
   statusText: { fontSize: 10, fontWeight: '800' },
   label: { fontSize: 12, fontWeight: '600', color: COLORS.slate700, marginTop: 2 },
+  modelChoices: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  modelChoice: { width: '48%', minHeight: 70, borderWidth: 1, borderColor: COLORS.slate200, borderRadius: 10, padding: 10, backgroundColor: '#FFFFFF', justifyContent: 'center', gap: 4 },
+  modelChoiceActive: { borderColor: COLORS.navy900, backgroundColor: '#EEF2F7' },
+  modelChoiceTitle: { fontSize: 12, fontWeight: '800', color: COLORS.navy900 },
+  modelChoiceEra: { fontSize: 10, color: COLORS.slate600 },
+  modelChoiceTitleActive: { color: COLORS.navy900 },
+  platePreview: { padding: 12, borderRadius: 12, backgroundColor: '#F4F6F8', gap: 8 },
+  previewLabel: { fontSize: 9, letterSpacing: 1, color: COLORS.slate500, fontWeight: '800' },
+  previewModel: { fontSize: 13, fontWeight: '800', color: COLORS.navy900 },
+  previewPlate: { alignSelf: 'center', minWidth: 190, minHeight: 46, paddingHorizontal: 14, borderRadius: 5, borderWidth: 3, borderColor: '#1D4ED8', backgroundColor: '#FFFFFF', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
+  previewPlateText: { fontSize: 18, fontWeight: '900', letterSpacing: 2, color: '#111827' },
+  previewCountry: { fontSize: 9, fontWeight: '900', color: '#1D4ED8' },
   input: {
     height: 44,
     borderWidth: 1,

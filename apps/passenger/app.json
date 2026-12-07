@@ -50,6 +50,12 @@
           "defaultChannel": "ride-updates",
           "enableBackgroundRemoteNotifications": true
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow DrixGO Passenger to upload and update your profile photo."
+        }
       ]
     ],
     "extra": {

@@ -29,6 +29,7 @@ test.before(async () => {
     apiKey: 'demo-api-key',
     authDomain: 'localhost',
     projectId: 'demo-drixgo',
+    storageBucket: 'demo-drixgo.appspot.com',
   }, `safety-rules-${Date.now()}`);
   auth = initializeAuth(app, { persistence: inMemoryPersistence });
   connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });

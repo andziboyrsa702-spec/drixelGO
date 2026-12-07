@@ -238,7 +238,6 @@ service cloud.firestore {
           'id', 'passengerUid', 'passengerName', 'driverUid', 'taxiId',
           'registrationPlate', 'routeId', 'routeName',
           'operatorUid',
-          'operatorUid',
           'pickupAddress', 'pickupLat', 'pickupLng',
           'destinationAddress', 'destinationLat', 'destinationLng',
           'seatsRequested', 'fareZar', 'platformFeeZar', 'driverEarningsZar',

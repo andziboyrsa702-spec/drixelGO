@@ -109,6 +109,8 @@ export function buildUberMapHtml(initialCenter: { lat: number; lng: number }): s
   }).addTo(map);
 
   const layerGroup = L.layerGroup().addTo(map);
+  const taxiLayer = L.layerGroup().addTo(map);
+  const taxiMarkers = new Map();
   let lastRouteKey = '';
 
   function postMsg(obj) {
@@ -129,6 +131,13 @@ export function buildUberMapHtml(initialCenter: { lat: number; lng: number }): s
 
   window.updateUberMap = function(state) {
     layerGroup.clearLayers();
+    const liveTaxiIds = new Set((state.taxis || []).map(function(t) { return t.id; }));
+    taxiMarkers.forEach(function(marker, id) {
+      if (!liveTaxiIds.has(id)) {
+        taxiLayer.removeLayer(marker);
+        taxiMarkers.delete(id);
+      }
+    });
 
     if (state.userLocation) {
       if (state.showPickupRadius) {
@@ -203,7 +212,8 @@ export function buildUberMapHtml(initialCenter: { lat: number; lng: number }): s
       }).addTo(layerGroup);
     }
 
-    // Live taxis on real streets
+    // Live taxis on real streets. Keep marker instances between Firestore updates
+    // so position changes glide instead of the cars disappearing and reappearing.
     (state.taxis || []).forEach(function(t) {
       const sel = t.selected ? ' selected' : '';
       const stroke = t.selected ? '#FFFFFF' : '#111827';
@@ -211,12 +221,18 @@ export function buildUberMapHtml(initialCenter: { lat: number; lng: number }): s
       const seatTxt = t.availableSeats > 0 ? t.availableSeats + '' : 'FULL';
       const svg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="' + stroke + '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9L18 10l-2-4H8L6 10l-2.5 1.1C2.7 11.3 2 12.1 2 13v3c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/></svg>';
       const html = '<div class="uber-taxi-wrap"><div class="uber-taxi-car' + sel + '">' + svg + '</div><div class="' + seatCls + '">' + seatTxt + '</div></div>';
-      const m = L.marker([t.lat, t.lng], {
-        icon: L.divIcon({ className: '', html: html, iconSize: [34, 40], iconAnchor: [17, 20] })
-      }).addTo(layerGroup);
-      m.on('click', function() {
-        postMsg({ type: 'taxiPress', taxiId: t.id });
-      });
+      const icon = L.divIcon({ className: '', html: html, iconSize: [34, 40], iconAnchor: [17, 20] });
+      let marker = taxiMarkers.get(t.id);
+      if (marker) {
+        marker.setIcon(icon);
+        marker.setLatLng([t.lat, t.lng]);
+      } else {
+        marker = L.marker([t.lat, t.lng], { icon: icon }).addTo(taxiLayer);
+        marker.on('click', function() {
+          postMsg({ type: 'taxiPress', taxiId: t.id });
+        });
+        taxiMarkers.set(t.id, marker);
+      }
     });
 
     // Camera fit logic

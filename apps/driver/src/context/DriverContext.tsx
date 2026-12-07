@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import * as Location from 'expo-location';
 import { registerDrixgoPushToken } from '../pushNotifications';
+import { stopDriverBackgroundLocation } from '../backgroundLocation';
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
@@ -18,6 +19,7 @@ import {
   DEFAULT_PLATFORM_CONFIG,
   DetectedTransitHub,
   detectNearbyTransitHubs,
+  updateTaxiOccupancyAtomic,
   DriverDocument,
   ensureUserProfile,
   PlatformConfig,
@@ -312,8 +314,12 @@ export function DriverProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
+    await Promise.all(myTaxis.filter((taxi) => taxi.isOnline).map((taxi) =>
+      updateTaxiOccupancyAtomic(taxi.id, () => ({ isOnline: false, acceptingRequests: false })).catch(() => undefined)
+    ));
+    await stopDriverBackgroundLocation().catch(() => undefined);
     await signOut(driverAuth);
-  }, []);
+  }, [myTaxis]);
 
   const refreshProfile = useCallback(async () => {
     const u = driverAuth.currentUser;

@@ -14,6 +14,8 @@ import {
   View,
 } from 'react-native';
 import * as Location from 'expo-location';
+import * as Notifications from 'expo-notifications';
+import { startDriverBackgroundLocation, stopDriverBackgroundLocation } from '../backgroundLocation';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -82,42 +84,32 @@ export function DispatchScreen({
     [myTaxis, selectedTaxiId]
   );
 
-  // Continuous live GPS broadcast while enabled & online
+  // Background GPS follows the taxi's server-side online state, so it survives tab changes.
   useEffect(() => {
-    if (!gpsBroadcast || !activeTaxi || !activeTaxi.isOnline) return;
-    let subscription: Location.LocationSubscription | null = null;
-    let mounted = true;
-
-    (async () => {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted' || !mounted) {
-        setGpsBroadcast(false);
-        return;
-      }
-      subscription = await Location.watchPositionAsync(
-        {
-          accuracy: Location.Accuracy.High,
-          timeInterval: 6000,
-          distanceInterval: 15,
-        },
-        (loc) => {
-          const now = Date.now();
-          if (now - lastPushRef.current < 5500) return;
-          lastPushRef.current = now;
-          void updateTaxiLocationAndRoute(activeTaxi.id, {
-            lat: loc.coords.latitude,
-            lng: loc.coords.longitude,
-            heading: Math.max(0, Math.round(loc.coords.heading ?? 0)),
-          });
-        }
-      );
-    })();
-
+    if (!activeTaxi) return;
+    if (!activeTaxi.isOnline) {
+      setGpsBroadcast(false);
+      void stopDriverBackgroundLocation().catch(() => undefined);
+      return;
+    }
+    let cancelled = false;
+    void startDriverBackgroundLocation(activeTaxi.id).then(() => {
+      if (!cancelled) setGpsBroadcast(true);
+    }).catch((error) => {
+      if (cancelled) return;
+      setGpsBroadcast(false);
+      setFeedback({ type: 'err', msg: error instanceof Error ? error.message : 'Background location could not start.' });
+      void updateTaxiOccupancyAtomic(activeTaxi.id, () => ({
+        isOnline: false,
+        acceptingRequests: false,
+      })).catch(() => undefined);
+    });
     return () => {
-      mounted = false;
-      subscription?.remove();
+      // Do not stop the native task on screen unmount: it must keep tracking
+      // while the driver views Earnings or Vehicle & KYC.
+      cancelled = true;
     };
-  }, [gpsBroadcast, activeTaxi?.id, activeTaxi?.isOnline]);
+  }, [activeTaxi?.id, activeTaxi?.isOnline]);
 
   // Debounced live Nominatim destination search for driver
   useEffect(() => {
@@ -167,6 +159,21 @@ export function DispatchScreen({
     }
 
     Vibration.vibrate([0, 500, 250, 500], true);
+    // Also raise a high-priority local alert while Dispatch is active. Remote
+    // background delivery still depends on configured server push delivery.
+    const newest = incomingRequests[0];
+    if (newest) {
+      void Notifications.scheduleNotificationAsync({
+        content: {
+          title: 'New DrixGO ride request',
+          body: newest.passengerName + ' · ' + newest.seatsRequested + ' seat(s) · ' + formatZar(newest.fareZar),
+          sound: 'default',
+          priority: Notifications.AndroidNotificationPriority.MAX,
+          data: { bookingId: newest.id },
+        },
+        trigger: null,
+      }).catch((error) => console.warn('Ride alert could not be displayed:', error));
+    }
     return () => Vibration.cancel();
   }, [incomingRequestKey]);
 
@@ -362,6 +369,7 @@ export function DispatchScreen({
   const canStartService = isApproved && hasValidKyc;
 
   return (
+    <>
     <ScrollView style={styles.root} contentContainerStyle={styles.content}>
       {/* UBER-STYLE LIVE STREET MAP WITH REAL ROADS & DETECTED RANKS */}
       <View style={styles.mapWrap}>
@@ -847,6 +855,7 @@ export function DispatchScreen({
           </View>}
         </View>
       </Modal>
+    </>
   );
 }
 

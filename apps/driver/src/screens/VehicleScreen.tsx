@@ -27,6 +27,7 @@ export function VehicleScreen() {
   } = useDriver();
 
   const [plate, setPlate] = useState('');
+  const [driverAge, setDriverAge] = useState('');
   const [model, setModel] = useState('');
   const [year, setYear] = useState(String(new Date().getFullYear()));
   const [capacity, setCapacity] = useState('15');
@@ -45,6 +46,14 @@ export function VehicleScreen() {
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [kycStep, setKycStep] = useState(0);
   const licenceCodes = ['A1','A','B','C1','C','EB','EC1','EC'];
+  const vehicleModels = [
+    { label: 'Nissan E20 / E23', era: '1980s–early 1990s', years: '1980–1994', value: 'Nissan E20 / E23' },
+    { label: 'Toyota HiAce (H50 / H100)', era: '1990s', years: '1990–2004', value: 'Toyota HiAce H50 / H100' },
+    { label: 'Toyota Quantum (H200)', era: '2005–2018', years: '2005–2018', value: 'Toyota Quantum H200' },
+    { label: 'Toyota Quantum (H300)', era: '2019–current', years: '2019–current', value: 'Toyota Quantum H300' },
+    { label: 'Hyundai H1 / Starex', era: '2000s–2020s', years: '2000–2022', value: 'Hyundai H1 / Starex' },
+    { label: 'Mercedes-Benz Sprinter', era: '1990s–current', years: '1995–current', value: 'Mercedes-Benz Sprinter' },
+  ];
 
   if (!firebaseUser) {
     return (
@@ -80,8 +89,12 @@ export function VehicleScreen() {
       setMsg({ type: 'err', text: 'Add all four required photos: front, back, interior and registration plate.' });
       return;
     }
-    if (plate.trim().length < 4 || !/^[A-Z0-9 -]{4,12}$/i.test(plate.trim()) || model.trim().length < 3) {
+    if (plate.trim().length < 4 || !/^[A-Z0-9 -]{4,12}$/i.test(plate.trim()) || model.trim().length < 3 || !Number.isInteger(Number(year)) || Number(year) < 1980 || Number(year) > new Date().getFullYear()) {
       setMsg({ type: 'err', text: 'Enter your vehicle registration plate and model.' });
+      return;
+    }
+    if (Number(driverAge) < 18 || Number(driverAge) > 100 || !Number.isInteger(Number(driverAge))) {
+      setMsg({ type: 'err', text: 'Drivers must be at least 18 years old. Your age is checked during identity verification.' });
       return;
     }
     if (
@@ -107,6 +120,7 @@ export function VehicleScreen() {
       const taxiId = pendingPhotoTaxiId ?? await registerDriverVehicleAndDocs({
         driverUid: firebaseUser.uid,
         driverName: userProfile?.displayName || firebaseUser.displayName || 'Driver',
+        driverAge: Number(driverAge),
         registrationPlate: plate.trim(),
         vehicleModel: model.trim(),
         vehicleYear: Number(year) || new Date().getFullYear(),
@@ -218,13 +232,24 @@ export function VehicleScreen() {
           placeholder="Vehicle plate number"
         />
 
-        <Text style={styles.label}>Vehicle Make & Model</Text>
-        <TextInput
-          style={styles.input}
-          value={model}
-          onChangeText={setModel}
-          placeholder="e.g. Toyota Quantum / Sprinter / Sedan"
-        />
+        <Text style={styles.label}>Choose your taxi model</Text>
+        <Text style={styles.helper}>Select the closest matching model. DrixGO will keep the exact registration and model details you submit for verification.</Text>
+        <View style={styles.modelChoices}>
+          {vehicleModels.map((item) => (
+            <Pressable key={item.value} onPress={() => setModel(item.value)} style={[styles.modelChoice, model === item.value && styles.modelChoiceActive]}>
+              <Text style={[styles.modelChoiceTitle, model === item.value && styles.modelChoiceTitleActive]}>{item.label}</Text>
+              <Text style={[styles.modelChoiceEra, model === item.value && styles.modelChoiceTitleActive]}>{item.era} · {item.years}</Text>
+            </Pressable>
+          ))}
+        </View>
+        {model ? (
+          <View style={styles.platePreview}>
+            <Text style={styles.previewLabel}>VEHICLE REGISTRATION PREVIEW</Text>
+            <Text style={styles.previewModel}>{model}</Text>
+            <View style={styles.previewPlate}><Text style={styles.previewPlateText}>{plate.trim().toUpperCase() || 'ENTER PLATE'}</Text><Text style={styles.previewCountry}>ZA</Text></View>
+            <Text style={styles.helper}>The plate shown here is the one you entered. DrixGO Control must verify it against the submitted vehicle evidence.</Text>
+          </View>
+        ) : null}
 
         <View style={styles.row2}>
           <View style={{ flex: 1 }}>
@@ -264,7 +289,10 @@ export function VehicleScreen() {
         {photoKinds.map(photo=><View key={photo.key} style={styles.photoRow}><View style={{flex:1}}><Text style={styles.photoTitle}>{photo.label}</Text>{vehiclePhotos[photo.key] ? <Image source={{uri:vehiclePhotos[photo.key]!}} style={styles.photoThumb}/> : <Text style={styles.helper}>Not added yet</Text>}</View><Pressable onPress={()=>void pickVehiclePhoto(photo.key)} style={styles.photoPick}><Text style={styles.photoPickText}>{vehiclePhotos[photo.key]?'Retake':'Add photo'}</Text></Pressable></View>)}
         </>}
         {kycStep === 2 && <>
-        <Text style={styles.label}>Driver Licence Code</Text>
+        <Text style={styles.label}>Driver Age (years)</Text>
+        <TextInput style={styles.input} value={driverAge} onChangeText={setDriverAge} keyboardType="number-pad" placeholder="Must be 18 or older" maxLength={3} />
+        <Text style={styles.helper}>Your age is used for eligibility checks and reviewed against your identity documents. It is not shown on the public vehicle listing.</Text>
+                <Text style={styles.label}>Driver Licence Code</Text>
         <View style={styles.codeChoices}>{licenceCodes.map((code) => <Pressable key={code} onPress={() => setLicenceCode(code)} style={[styles.codeChoice, licenceCode === code && styles.codeChoiceActive]}><Text style={[styles.codeChoiceText, licenceCode === code && styles.codeChoiceTextActive]}>{code}</Text></Pressable>)}</View>
         <Text style={styles.label}>PrDP Number</Text>
         <TextInput
@@ -313,9 +341,9 @@ export function VehicleScreen() {
         <View style={styles.wizardActions}>
           {kycStep>0&&<Pressable onPress={()=>setKycStep(v=>Math.max(0,v-1))} style={styles.backBtn}><Text style={styles.backText}>Back</Text></Pressable>}
           {kycStep<3?<Pressable onPress={()=>{
-            if(kycStep===0&&(plate.trim().length<4||model.trim().length<3||Number(capacity)<4||Number(capacity)>30||Number(baseFare)<=0)){setMsg({type:'err',text:'Check the plate, model, seat capacity (4–30) and fare before continuing.'});return;}
+            if(kycStep===0&&(plate.trim().length<4||model.trim().length<3||!Number.isInteger(Number(year))||Number(year)<1980||Number(year)>new Date().getFullYear()||Number(capacity)<4||Number(capacity)>30||Number(baseFare)<=0)){setMsg({type:'err',text:'Check the plate, model, year (1980–current), seat capacity (4–30) and fare before continuing.'});return;}
             if(kycStep===1&&photoKinds.some(photo=>!vehiclePhotos[photo.key])){setMsg({type:'err',text:'Add all four photos before continuing.'});return;}
-            if(kycStep===2&&(!licenceCodes.includes(licenceCode.toUpperCase())||!pdpNumber.trim()||!permitRef.trim()||!/^\d{4}-\d{2}-\d{2}$/.test(expiry.trim()))){setMsg({type:'err',text:'Complete the licence code, PrDP, permit and YYYY-MM-DD expiry date.'});return;}
+            if(kycStep===2&&(Number(driverAge)<18||Number(driverAge)>100||!Number.isInteger(Number(driverAge))||!licenceCodes.includes(licenceCode.toUpperCase())||!pdpNumber.trim()||!permitRef.trim()||!/^\d{4}-\d{2}-\d{2}$/.test(expiry.trim()))){setMsg({type:'err',text:'Complete the licence code, PrDP, permit and YYYY-MM-DD expiry date.'});return;}
             setMsg(null);setKycStep(v=>Math.min(3,v+1));
           }} style={styles.submitBtn}><Text style={styles.submitText}>Continue</Text></Pressable>:<Pressable disabled={busy} onPress={()=>void handleRegister()} style={styles.submitBtn}>{busy?<ActivityIndicator color="#fff"/>:<Text style={styles.submitText}>Submit for review</Text>}</Pressable>}
         </View>
@@ -355,6 +383,18 @@ const styles = StyleSheet.create({
   statusPill: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: 999 },
   statusText: { fontSize: 10, fontWeight: '800' },
   label: { fontSize: 12, fontWeight: '600', color: COLORS.slate700, marginTop: 2 },
+  modelChoices: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  modelChoice: { width: '48%', minHeight: 70, borderWidth: 1, borderColor: COLORS.slate200, borderRadius: 10, padding: 10, backgroundColor: '#FFFFFF', justifyContent: 'center', gap: 4 },
+  modelChoiceActive: { borderColor: COLORS.navy900, backgroundColor: '#EEF2F7' },
+  modelChoiceTitle: { fontSize: 12, fontWeight: '800', color: COLORS.navy900 },
+  modelChoiceEra: { fontSize: 10, color: COLORS.slate600 },
+  modelChoiceTitleActive: { color: COLORS.navy900 },
+  platePreview: { padding: 12, borderRadius: 12, backgroundColor: '#F4F6F8', gap: 8 },
+  previewLabel: { fontSize: 9, letterSpacing: 1, color: COLORS.slate500, fontWeight: '800' },
+  previewModel: { fontSize: 13, fontWeight: '800', color: COLORS.navy900 },
+  previewPlate: { alignSelf: 'center', minWidth: 190, minHeight: 46, paddingHorizontal: 14, borderRadius: 5, borderWidth: 3, borderColor: '#1D4ED8', backgroundColor: '#FFFFFF', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
+  previewPlateText: { fontSize: 18, fontWeight: '900', letterSpacing: 2, color: '#111827' },
+  previewCountry: { fontSize: 9, fontWeight: '900', color: '#1D4ED8' },
   input: {
     height: 44,
     borderWidth: 1,

@@ -101,6 +101,38 @@ export async function updateUserPhoneAndName(
   }
 }
 
+/** Upload a private account avatar and publish only its authenticated download URL. */
+export async function uploadUserAvatar(uid: string, localUri: string): Promise<string> {
+  const user = getActiveAuth().currentUser;
+  if (!user || user.uid !== uid) throw new Error('Sign in as the account owner before uploading a profile photo.');
+  if (!localUri.trim()) throw new Error('Choose a profile photo first.');
+  const response = await fetch(localUri);
+  if (!response.ok) throw new Error('Could not read the selected profile photo.');
+  const blob = await response.blob();
+  const contentType = blob.type || 'image/jpeg';
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(contentType)) throw new Error('Profile photos must be JPG, PNG, or WebP.');
+  if (blob.size <= 0 || blob.size > 5 * 1024 * 1024) throw new Error('Profile photos must be smaller than 5 MB.');
+  const extension = contentType === 'image/png' ? 'png' : contentType === 'image/webp' ? 'webp' : 'jpg';
+  const objectRef = storageRef(storage, `userPhotos/${uid}/avatar-${Date.now()}.${extension}`);
+  await uploadBytes(objectRef, blob, { contentType });
+  const photoUrl = await getDownloadURL(objectRef);
+  try {
+    const userRef = doc(db, 'users', uid);
+    const profileSnap = await getDoc(userRef);
+    await updateDoc(userRef, { avatarUrl: photoUrl, updatedAt: serverTimestamp() });
+    if (profileSnap.data()?.role === 'driver') {
+      const taxis = await getDocs(query(collection(db, 'taxis'), where('driverUid', '==', uid)));
+      await Promise.all(taxis.docs.map((taxiDoc) =>
+        updateDoc(taxiDoc.ref, { driverAvatar: photoUrl, updatedAt: serverTimestamp() })
+      ));
+    }
+    return photoUrl;
+  } catch (error) {
+    await deleteObject(objectRef).catch(() => undefined);
+    handleFirestoreError(error, OperationType.UPDATE, `users/${uid}`);
+  }
+}
+
 export async function writeAuditLog(params: {
   actorUid: string;
   actorEmail: string;
@@ -817,6 +849,7 @@ export async function updateTaxiLocationAndRoute(
 export async function registerDriverVehicleAndDocs(params: {
   driverUid: string;
   driverName: string;
+  driverAge: number;
   registrationPlate: string;
   vehicleModel: string;
   vehicleYear: number;
@@ -834,6 +867,9 @@ export async function registerDriverVehicleAndDocs(params: {
   licenceExpiry: string;
   isAdminAutoApprove?: boolean;
 }): Promise<string> {
+  if (!Number.isInteger(params.driverAge) || params.driverAge < 18 || params.driverAge > 100) {
+    throw new Error('Drivers must be at least 18 years old. Enter the age that will be checked against your identity documents.');
+  }
   const taxiId = sanitizeId('taxi');
   // Use the taxi ID as the KYC document ID so Firestore rules can verify
   // the exact vehicle's approval without an unsafe client-side query.
@@ -874,7 +910,7 @@ export async function registerDriverVehicleAndDocs(params: {
       registrationPlate: clampStr(params.registrationPlate.toUpperCase(), 20),
       vehicleModel: clampStr(params.vehicleModel, 80),
       vehiclePhotoUrl: '',
-      vehicleYear: Math.max(2000, Math.min(2030, Math.round(params.vehicleYear))),
+      vehicleYear: Math.max(1980, Math.min(new Date().getFullYear(), Math.round(params.vehicleYear))),
       capacity: cap,
       occupiedSeats: 0,
       reservedSeats: 0,
@@ -899,6 +935,7 @@ export async function registerDriverVehicleAndDocs(params: {
       id: docId,
       driverUid: params.driverUid,
       taxiId,
+      driverAge: params.driverAge,
       licenceCode: clampStr(params.licenceCode, 40),
       pdpNumber: clampStr(params.pdpNumber, 40),
       operatingPermitRef: clampStr(params.operatingPermitRef, 60),

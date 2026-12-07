@@ -76,7 +76,7 @@ service cloud.firestore {
         && data.status in ['active', 'suspended']
         && data.rating is number && data.rating >= 0 && data.rating <= 5
         && data.totalTrips is number && data.totalTrips >= 0 && data.totalTrips <= 100000
-        && isStringBounded(data.avatarUrl, 0, 300)
+        && isStringBounded(data.avatarUrl, 0, 1000)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -164,7 +164,7 @@ service cloud.firestore {
         && isValidId(data.id)
         && isValidId(data.driverUid)
         && isStringBounded(data.driverName, 2, 80)
-        && isStringBounded(data.driverAvatar, 0, 300)
+        && isStringBounded(data.driverAvatar, 0, 1000)
         && data.driverRating is number && data.driverRating >= 0 && data.driverRating <= 5
         && isStringBounded(data.registrationPlate, 4, 20)
         && isStringBounded(data.vehicleModel, 3, 80)
@@ -203,14 +203,15 @@ service cloud.firestore {
           'reviewStatus', 'reviewNotes', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'id', 'driverUid', 'taxiId', 'licenceCode', 'pdpNumber',
+          'id', 'driverUid', 'taxiId', 'driverAge', 'licenceCode', 'pdpNumber',
           'operatingPermitRef', 'associationName', 'licenceExpiry',
           'reviewStatus', 'reviewNotes', 'licenceExpiryAt', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
         && isValidId(data.driverUid)
         && isStringBounded(data.taxiId, 0, 64)
-        && isStringBounded(data.licenceCode, 2, 40)
+        && (!data.keys().hasAny(['driverAge']) || (data.driverAge is int && data.driverAge >= 18 && data.driverAge <= 100))
+        && isStringBounded(data.licenceCode, 1, 40)
         && isStringBounded(data.pdpNumber, 2, 40)
         && isStringBounded(data.operatingPermitRef, 2, 60)
         && isStringBounded(data.associationName, 0, 100)
@@ -503,7 +504,7 @@ service cloud.firestore {
             ))
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'capacity', 'occupiedSeats', 'reservedSeats', 'availableSeats', 'occupancyStatus',
-              'isOnline', 'acceptingRequests', 'routeId', 'routeName',
+              'driverAvatar', 'isOnline', 'acceptingRequests', 'routeId', 'routeName',
               'destinationName', 'fareZar', 'lat', 'lng', 'heading',
               'currentRankId', 'lastSeatMutationBookingId', 'vehiclePhotoUrl', 'updatedAt'
             ])
@@ -554,6 +555,8 @@ service cloud.firestore {
       allow create: if isVerifiedUser()
         && isValidId(docId)
         && isValidDriverDocument(incoming())
+        && incoming().keys().hasAny(['driverAge'])
+        && incoming().driverAge is int && incoming().driverAge >= 18 && incoming().driverAge <= 100
         && incoming().id == docId
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time

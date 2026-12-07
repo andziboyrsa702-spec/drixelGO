@@ -1,13 +1,24 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
-    // Vehicle photos are visible to signed-in DrixGO users. Only the owning
-    // driver may upload, replace, or remove files under their UID.
+    // Profile avatars are visible to signed-in DrixGO users; only the owner can replace them.
+    match /userPhotos/{uid}/{fileName} {
+      allow read: if request.auth != null;
+      allow create, update: if request.auth != null
+        && request.auth.uid == uid
+        && fileName.matches('^avatar-[0-9]{10,16}[.](jpg|jpeg|png|webp)$')
+        && request.resource.size > 0
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+      allow delete: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // Vehicle photos are visible to signed-in DrixGO users. Only the owning driver may upload.
     match /vehiclePhotos/{driverUid}/{taxiId}/{fileName} {
       allow read: if request.auth != null;
       allow create, update: if request.auth != null
         && request.auth.uid == driverUid
-        && fileName.matches('^[a-zA-Z0-9_-]{1,80}\\.(jpg|jpeg|png|webp)$')
+        && fileName.matches('^[a-zA-Z0-9_-]{1,80}[.](jpg|jpeg|png|webp)$')
         && request.resource.size > 0
         && request.resource.size <= 8 * 1024 * 1024
         && request.resource.contentType.matches('image/(jpeg|png|webp)');

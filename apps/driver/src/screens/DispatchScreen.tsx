@@ -456,7 +456,7 @@ export function DispatchScreen({
           >
             <Ionicons name="power" size={18} color="#FFFFFF" />
             <Text style={styles.powerBtnText}>
-              {activeTaxi.isOnline ? 'ONLINE' : 'GO ONLINE'}
+              {activeTaxi.isOnline ? 'GO OFFLINE' : 'GO ONLINE'}
             </Text>
           </Pressable>
 
@@ -798,10 +798,10 @@ export function DispatchScreen({
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#F7F8FA' },
+  root: { flex: 1, backgroundColor: '#FAF8F5' },
   content: { padding: 14, gap: 12, paddingBottom: 32 },
   mapWrap: {
-    height: 220,
+    height: 250,
     borderRadius: 14,
     overflow: 'hidden',
     borderWidth: 1,
@@ -863,14 +863,14 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   pendingText: { flex: 1, fontSize: 12, color: '#92400E', lineHeight: 18 },
-  commandCard: { backgroundColor: '#18181B', borderRadius: 14, padding: 14, gap: 12 },
+  commandCard: { backgroundColor: '#FFFFFF', borderRadius: 16, padding: 16, gap: 12, borderWidth: 0.5, borderColor: '#DEDAD3' },
   commandTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
-  plateBig: { color: '#FFFFFF', fontSize: 18, fontWeight: '800' },
-  modelSub: { color: '#A1A1AA', fontSize: 12, marginTop: 2 },
+  plateBig: { color: '#1A1A1A', fontSize: 20, fontWeight: '600' },
+  modelSub: { color: '#6B6B6B', fontSize: 13, marginTop: 3 },
   destBtn: {
-    backgroundColor: '#27272A',
+    backgroundColor: '#1A1A1A',
     borderWidth: 1,
-    borderColor: '#3F3F46',
+    borderColor: '#1A1A1A',
     paddingHorizontal: 10,
     paddingVertical: 8,
     borderRadius: 8,
@@ -880,7 +880,7 @@ const styles = StyleSheet.create({
   },
   destBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
   routeStrip: {
-    backgroundColor: '#27272A',
+    backgroundColor: '#F1EEE8',
     borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 7,
@@ -888,7 +888,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  routeStripText: { color: '#F4F4F5', fontSize: 12, fontWeight: '600', flex: 1 },
+  routeStripText: { color: '#1A1A1A', fontSize: 12, fontWeight: '600', flex: 1 },
   toggleRow: { flexDirection: 'row', gap: 10 },
   powerBtn: {
     flex: 1,
@@ -900,8 +900,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   powerOnline: { backgroundColor: '#15803D' },
-  powerOffline: { backgroundColor: '#27272A', borderWidth: 1, borderColor: '#3F3F46' },
-  powerBtnText: { fontSize: 14, fontWeight: '800', color: '#FFFFFF' },
+  powerOffline: { backgroundColor: '#1A1A1A', borderWidth: 1, borderColor: '#1A1A1A' },
+  powerBtnText: { fontSize: 14, fontWeight: '600', color: '#FFFFFF' },
   gpsStatus: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, minHeight: 48 },
   gpsStatusText: { fontSize: 11, color: COLORS.slate600, fontWeight: '600' },
   gpsBtn: {
@@ -920,14 +920,14 @@ const styles = StyleSheet.create({
   gpsBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
   card: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 14,
+    borderRadius: 16,
     padding: 15,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#DEDAD3',
     gap: 12,
   },
   cardHeaderRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  cardTitle: { fontSize: 14, fontWeight: '800', color: '#111827' },
+  cardTitle: { fontSize: 17, fontWeight: '500', color: '#1A1A1A' },
   pauseChip: { backgroundColor: '#F3F4F6', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 },
   pauseChipText: { fontSize: 11, fontWeight: '700', color: '#111827' },
   seatBtnGrid: { flexDirection: 'row', gap: 10 },

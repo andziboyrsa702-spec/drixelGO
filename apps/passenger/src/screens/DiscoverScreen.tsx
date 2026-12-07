@@ -154,6 +154,11 @@ export function DiscoverScreen({
     [bookings]
   );
 
+  const activeTaxi = useMemo(
+    () => (activeBooking ? taxis.find((taxi) => taxi.id === activeBooking.taxiId) ?? null : null),
+    [activeBooking, taxis]
+  );
+
   // Countdown timer for pending booking
   useEffect(() => {
     if (!activeBooking || activeBooking.status !== 'requested') return;
@@ -429,6 +434,14 @@ export function DiscoverScreen({
                   {activeBooking.seatsRequested} seat(s) · {formatZar(activeBooking.fareZar)} ·{' '}
                   {activeBooking.paymentMethod}
                 </Text>
+                {activeBooking.status !== 'requested' && activeTaxi?.verificationStatus === 'approved' && (
+                  <View style={styles.driverIdentity}>
+                    <Ionicons name="shield-checkmark" size={14} color="#15803D" />
+                    <Text style={styles.driverIdentityText} numberOfLines={1}>
+                      Verified driver: {activeTaxi.driverName} · {activeTaxi.vehicleModel}
+                    </Text>
+                  </View>
+                )}
               </View>
               <View style={styles.pinBox}>
                 <Text style={styles.pinLabel}>PIN</Text>
@@ -1002,6 +1015,8 @@ const styles = StyleSheet.create({
   activeRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   activeStatus: { fontSize: 12, fontWeight: '700', color: '#15803D' },
   activeTitle: { fontSize: 16, fontWeight: '800', color: '#111827', marginTop: 2 },
+  driverIdentity: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 5 },
+  driverIdentityText: { flex: 1, fontSize: 11, color: '#15803D', fontWeight: '700' },
   activeSub: { fontSize: 12, color: '#6B7280', marginTop: 2 },
   pinBox: {
     backgroundColor: '#111827',

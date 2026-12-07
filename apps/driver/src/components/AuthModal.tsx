@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
+import * as ImagePicker from 'expo-image-picker';
 import {
   ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -12,7 +14,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { updateUserPhoneAndName } from '@drixgo/shared';
+import { updateUserPhoneAndName, uploadUserAvatar } from '@drixgo/shared';
 import { useDriver } from '../context/DriverContext';
 import { COLORS } from '../theme';
 
@@ -35,6 +37,7 @@ export function AuthModal() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
+  const [avatarBusy, setAvatarBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
 
@@ -60,6 +63,32 @@ export function AuthModal() {
       setError(err instanceof Error ? err.message : 'Driver sign-in failed.');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleAvatarChange = async () => {
+    if (!firebaseUser) return;
+    setAvatarBusy(true);
+    setError(null);
+    setInfo(null);
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) throw new Error('Allow photo-library access to choose your profile photo.');
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.82,
+      });
+      const uri = !result.canceled ? result.assets[0]?.uri : undefined;
+      if (!uri) return;
+      await uploadUserAvatar(firebaseUser.uid, uri);
+      await refreshProfile();
+      setInfo('Profile photo uploaded successfully.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not upload your profile photo.');
+    } finally {
+      setAvatarBusy(false);
     }
   };
 
@@ -105,6 +134,17 @@ export function AuthModal() {
           <ScrollView contentContainerStyle={styles.body}>
             {firebaseUser ? (
               <View style={styles.form}>
+                <Pressable onPress={() => void handleAvatarChange()} disabled={avatarBusy} style={{ alignSelf: 'center', alignItems: 'center', gap: 8, paddingVertical: 8 }}>
+                  {userProfile?.avatarUrl ? (
+                    <Image source={{ uri: userProfile.avatarUrl }} style={{ width: 88, height: 88, borderRadius: 44, backgroundColor: COLORS.slate100 }} />
+                  ) : (
+                    <View style={{ width: 88, height: 88, borderRadius: 44, backgroundColor: COLORS.slate100, alignItems: 'center', justifyContent: 'center' }}>
+                      <Ionicons name="person" size={36} color={COLORS.slate500} />
+                    </View>
+                  )}
+                  <Text style={{ color: COLORS.navy800, fontSize: 12, fontWeight: '700' }}>{avatarBusy ? 'Uploading photo…' : 'Add / change profile photo'}</Text>
+                </Pressable>
+
                 <Text style={styles.meta}>
                   Signed in as <Text style={styles.bold}>{firebaseUser.email}</Text>
                 </Text>

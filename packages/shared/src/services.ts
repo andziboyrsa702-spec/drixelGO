@@ -711,6 +711,23 @@ export async function updateTaxiOccupancyAtomic(
       const current = snap.data() as TaxiVehicle;
       const patch = updater(current);
 
+      // Going online is gated by the authoritative vehicle and taxi-linked KYC
+      // records inside the same Firestore transaction as the status change.
+      if (patch.isOnline === true && !current.isOnline) {
+        if (current.verificationStatus !== 'approved') {
+          throw new Error('This vehicle is not approved. Open Vehicle & KYC to see what needs fixing.');
+        }
+        const kycSnap = await tx.get(doc(db, 'driverDocuments', taxiId));
+        if (!kycSnap.exists()) {
+          throw new Error('No approved PrDP/licence record is linked to this vehicle.');
+        }
+        const kyc = kycSnap.data() as { reviewStatus?: string; licenceExpiryAt?: Timestamp | null };
+        const expiry = kyc.licenceExpiryAt;
+        if (kyc.reviewStatus !== 'verified' || !expiry || expiry.toMillis() < Date.now()) {
+          throw new Error('Your PrDP/licence is pending, rejected or expired. Fix it in Vehicle & KYC before going online.');
+        }
+      }
+
       const nextCapacity = Math.max(
         4,
         Math.min(30, Math.round(patch.capacity ?? current.capacity))

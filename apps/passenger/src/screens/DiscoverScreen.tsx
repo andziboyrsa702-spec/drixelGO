@@ -55,6 +55,7 @@ export function DiscoverScreen({
     hubsLoading,
     taxis,
     bookings,
+    seatReservations,
     platformConfig,
   } = usePassenger();
 
@@ -182,8 +183,11 @@ export function DiscoverScreen({
         const pickupEtaMin = estimateEtaMinutes(pickupDistKm);
         const estimatedFare =
           t.fareZar > 0 ? t.fareZar : estimateDynamicFareZar(tripKm, 15);
+        const reservedSeats = seatReservations
+          .filter((reservation) => reservation.taxiId === t.id && reservation.status === 'active')
+          .reduce((total, reservation) => total + reservation.seats, 0);
         return {
-          taxi: t,
+          taxi: { ...t, availableSeats: Math.max(0, t.availableSeats - reservedSeats) },
           pickupDistKm,
           pickupEtaMin,
           dropoffClock: formatClockEta(pickupEtaMin + tripMin),
@@ -191,7 +195,7 @@ export function DiscoverScreen({
         };
       })
       .sort((a, b) => a.pickupDistKm - b.pickupDistKm);
-  }, [taxis, pickup.lat, pickup.lng, roadRoute]);
+  }, [taxis, seatReservations, pickup.lat, pickup.lng, roadRoute]);
 
   // Auto-select nearest available taxi when destination is picked
   useEffect(() => {

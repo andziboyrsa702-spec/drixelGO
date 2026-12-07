@@ -25,6 +25,7 @@ import {
 import { useControl } from '../context/ControlContext.tsx';
 import {
   adminDeleteTaxi,
+  adminAssignTaxiToOperator,
   adminMigrateLegacyDriverDocuments,
   adminPurgeLegacyDemoData,
   adminReviewDriverDocument,
@@ -143,6 +144,11 @@ export function AdminControl() {
       occupancyByTaxi,
     };
   }, [taxis, bookings, incidents]);
+
+  const operators = useMemo(
+    () => allUsers.filter((user) => user.role === 'operator' && user.status === 'active'),
+    [allUsers],
+  );
 
   const filteredBookings = useMemo(() => {
     if (tripStatusFilter === 'all') return bookings;
@@ -483,6 +489,7 @@ export function AdminControl() {
                     <tr>
                       <th className="py-3 px-4 font-semibold">Plate & Vehicle</th>
                       <th className="py-3 px-4 font-semibold">Driver</th>
+                      <th className="py-3 px-4 font-semibold">Operator / Fleet</th>
                       <th className="py-3 px-4 font-semibold">Route</th>
                       <th className="py-3 px-4 font-semibold text-right">Seats</th>
                       <th className="py-3 px-4 font-semibold">Verification</th>
@@ -512,6 +519,27 @@ export function AdminControl() {
                             <div className="text-[11px] text-slate-500">
                               {t.isOnline ? 'Online' : 'Offline'} · ★ {t.driverRating.toFixed(1)}
                             </div>
+                          </td>
+                          <td className="py-3 px-4">
+                            <select
+                              value={t.operatorUid || ''}
+                              disabled={busy !== null}
+                              onChange={(event) => {
+                                const operatorUid = event.target.value || null;
+                                void runAdminTask(
+                                  `operator_${t.id}`,
+                                  () => adminAssignTaxiToOperator(t.id, operatorUid, actorUid, actorEmail),
+                                  operatorUid ? 'Vehicle assigned to operator fleet.' : 'Vehicle removed from operator fleet.',
+                                );
+                              }}
+                              className="max-w-[170px] rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs"
+                            >
+                              <option value="">Unassigned</option>
+                              {operators.map((operator) => (
+                                <option key={operator.uid} value={operator.uid}>{operator.displayName}</option>
+                              ))}
+                            </select>
+                            {t.operatorName && <div className="mt-1 text-[10px] text-slate-500">{t.operatorName}</div>}
                           </td>
                           <td className="py-3 px-4 max-w-[200px] truncate text-slate-700">
                             {t.routeName}
@@ -1191,25 +1219,47 @@ export function AdminControl() {
                         <td className="py-3 px-4 capitalize font-semibold">{u.status}</td>
                         <td className="py-3 px-4 text-right">
                           {u.uid !== actorUid && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void runAdminTask(
-                                  `usr_${u.uid}`,
-                                  () =>
-                                    adminUpdateUserStatusOrRole(
-                                      u.uid,
-                                      { status: u.status === 'active' ? 'suspended' : 'active' },
-                                      actorUid,
-                                      actorEmail
-                                    ),
-                                  `Updated ${u.displayName} account status.`
-                                )
-                              }
-                              className="px-3 py-1.5 rounded-lg border border-slate-200 font-semibold hover:bg-slate-50"
-                            >
-                              {u.status === 'active' ? 'Suspend' : 'Reactivate'}
-                            </button>
+                            <div className="inline-flex flex-wrap justify-end gap-2">
+                              {u.role !== 'admin' && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void runAdminTask(
+                                      `role_${u.uid}`,
+                                      () => adminUpdateUserStatusOrRole(
+                                        u.uid,
+                                        { role: u.role === 'operator' ? 'driver' : 'operator' },
+                                        actorUid,
+                                        actorEmail,
+                                      ),
+                                      u.role === 'operator' ? 'Operator role removed.' : 'User promoted to operator.',
+                                    )
+                                  }
+                                  className="px-3 py-1.5 rounded-lg border border-slate-200 font-semibold hover:bg-slate-50"
+                                >
+                                  {u.role === 'operator' ? 'Remove operator' : 'Make operator'}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void runAdminTask(
+                                    `usr_${u.uid}`,
+                                    () =>
+                                      adminUpdateUserStatusOrRole(
+                                        u.uid,
+                                        { status: u.status === 'active' ? 'suspended' : 'active' },
+                                        actorUid,
+                                        actorEmail
+                                      ),
+                                    `Updated ${u.displayName} account status.`
+                                  )
+                                }
+                                className="px-3 py-1.5 rounded-lg border border-slate-200 font-semibold hover:bg-slate-50"
+                              >
+                                {u.status === 'active' ? 'Suspend' : 'Reactivate'}
+                              </button>
+                            </div>
                           )}
                         </td>
                       </tr>

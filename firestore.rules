@@ -652,6 +652,16 @@ service cloud.firestore {
             && incoming().status == 'completed'
             && incoming().diff(existing()).affectedKeys().hasOnly(['driverRating', 'updatedAt'])
           )
+          || (
+            // Action 8: Driver attests cash was received after trip completion.
+            existing().driverUid == request.auth.uid
+            && existing().status == 'completed'
+            && existing().paymentMethod == 'cash'
+            && existing().paymentStatus == 'pending'
+            && incoming().status == 'completed'
+            && incoming().paymentStatus == 'paid'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'updatedAt'])
+          )
         );
 
       allow delete: if isValidId(bookingId) && isAdmin();

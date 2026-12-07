@@ -530,6 +530,30 @@ export async function expirePendingBooking(bookingId: string): Promise<void> {
   }
 }
 
+/**
+ * Driver cash confirmation is an explicit attestation, separate from trip
+ * completion. Firestore rules permit this only for completed cash bookings.
+ */
+export async function confirmCashPaymentReceived(bookingId: string): Promise<void> {
+  const path = `bookings/${bookingId}`;
+  try {
+    const bookingRef = doc(db, 'bookings', bookingId);
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(bookingRef);
+      if (!snap.exists()) throw new Error('Booking not found.');
+      const booking = snap.data() as SeatBooking;
+      if (booking.status !== 'completed') throw new Error('Cash can only be confirmed after the trip is completed.');
+      if (booking.paymentMethod !== 'cash') throw new Error('Only cash bookings can be confirmed here.');
+      if (booking.paymentStatus === 'paid') return;
+      if (booking.paymentStatus !== 'pending') throw new Error('This booking is not awaiting cash confirmation.');
+      tx.update(bookingRef, { paymentStatus: 'paid', updatedAt: serverTimestamp() });
+    });
+  } catch (error) {
+    if (error instanceof Error && !error.message.includes('Missing or insufficient permissions')) throw error;
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function rateBookingParticipant(
   bookingId: string,
   field: 'driverRating' | 'passengerRating',

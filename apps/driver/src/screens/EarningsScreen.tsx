@@ -1,12 +1,13 @@
-import React, { useMemo } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { formatTimestamp, formatZar, rateBookingParticipant } from '@drixgo/shared';
+import { confirmCashPaymentReceived, formatTimestamp, formatZar, rateBookingParticipant } from '@drixgo/shared';
 import { useDriver } from '../context/DriverContext';
 import { COLORS } from '../theme';
 
 export function EarningsScreen() {
   const { firebaseUser, bookings, setAuthModalOpen } = useDriver();
+  const [cashBusyId, setCashBusyId] = useState<string | null>(null);
 
   const completed = useMemo(
     () => bookings.filter((b) => b.status === 'completed'),
@@ -16,9 +17,10 @@ export function EarningsScreen() {
   const summary = useMemo(() => {
     const gross = completed.reduce((s, b) => s + b.fareZar, 0);
     const fee = completed.reduce((s, b) => s + b.platformFeeZar, 0);
-    const net = completed.reduce((s, b) => s + b.driverEarningsZar, 0);
+    const confirmedNet = completed.filter((b) => b.paymentStatus === 'paid').reduce((s, b) => s + b.driverEarningsZar, 0);
+    const pendingNet = completed.filter((b) => b.paymentStatus !== 'paid').reduce((s, b) => s + b.driverEarningsZar, 0);
     const seats = completed.reduce((s, b) => s + b.seatsRequested, 0);
-    return { gross, fee, net, seats };
+    return { gross, fee, confirmedNet, pendingNet, seats };
   }, [completed]);
 
   if (!firebaseUser) {
@@ -42,8 +44,9 @@ export function EarningsScreen() {
       ListHeaderComponent={
         <View style={styles.headerWrap}>
           <View style={styles.heroCard}>
-            <Text style={styles.heroLabel}>NET DRIVER PAYOUT (ZAR)</Text>
-            <Text style={styles.heroVal}>{formatZar(summary.net)}</Text>
+            <Text style={styles.heroLabel}>CONFIRMED DRIVER EARNINGS (ZAR)</Text>
+            <Text style={styles.heroVal}>{formatZar(summary.confirmedNet)}</Text>
+            <Text style={styles.heroMeta}>Awaiting payment confirmation: {formatZar(summary.pendingNet)}</Text>
             <View style={styles.heroRow}>
               <Text style={styles.heroMeta}>Gross: {formatZar(summary.gross)}</Text>
               <Text style={styles.heroMeta}>Platform Fee: {formatZar(summary.fee)}</Text>
@@ -68,6 +71,27 @@ export function EarningsScreen() {
             {b.routeName} · {b.seatsRequested} seat(s) · {b.paymentMethod}
           </Text>
           <Text style={styles.time}>{formatTimestamp(b.createdAt)}</Text>
+          <View style={styles.paymentRow}>
+            <Text style={styles.paymentStatus}>Payment: {b.paymentStatus === 'paid' ? 'Confirmed' : 'Pending'}</Text>
+            {b.paymentMethod === 'cash' && b.paymentStatus === 'pending' && (
+              <Pressable
+                disabled={cashBusyId === b.id}
+                style={[styles.cashButton, cashBusyId === b.id && styles.cashButtonDisabled]}
+                onPress={async () => {
+                  setCashBusyId(b.id);
+                  try {
+                    await confirmCashPaymentReceived(b.id);
+                  } catch (error) {
+                    Alert.alert('Could not confirm cash', error instanceof Error ? error.message : 'Please try again.');
+                  } finally {
+                    setCashBusyId(null);
+                  }
+                }}
+              >
+                <Text style={styles.cashButtonText}>{cashBusyId === b.id ? 'Saving…' : 'Confirm cash received'}</Text>
+              </Pressable>
+            )}
+          </View>
 
           <View style={styles.rateRow}>
             <Text style={styles.rateLabel}>Rate passenger:</Text>
@@ -127,6 +151,11 @@ const styles = StyleSheet.create({
   netVal: { fontSize: 15, fontWeight: '900', color: COLORS.emerald600 },
   meta: { fontSize: 12, color: COLORS.slate600 },
   time: { fontSize: 11, color: COLORS.slate400 },
+  paymentRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 4 },
+  paymentStatus: { fontSize: 11, color: COLORS.slate600, fontWeight: '700' },
+  cashButton: { backgroundColor: COLORS.navy900, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 9 },
+  cashButtonDisabled: { opacity: 0.5 },
+  cashButtonText: { color: COLORS.white, fontSize: 10, fontWeight: '800' },
   rateRow: {
     marginTop: 6,
     paddingTop: 8,

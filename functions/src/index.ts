@@ -29,7 +29,7 @@ async function sendExpoPush(uid: string, notification: DrixgoNotification, notif
   }
 
   const token = (tokenSnapshot.data() as PushToken | undefined)?.expoPushToken;
-  if (!token || !/^(Expo|Exponent)PushToken\\[/.test(token)) {
+  if (!token || !(token.startsWith('ExpoPushToken[') || token.startsWith('ExponentPushToken['))) {
     logger.warn('Invalid or missing Expo push token', { uid, notificationId });
     return;
   }

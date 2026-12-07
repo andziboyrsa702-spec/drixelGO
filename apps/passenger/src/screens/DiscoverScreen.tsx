@@ -170,8 +170,10 @@ export function DiscoverScreen({
   const onlineTaxis = useMemo(() => {
     const tripKm = roadRoute?.distanceKm ?? 5;
     const tripMin = roadRoute?.durationMin ?? estimateEtaMinutes(tripKm);
+    // Only present vehicles that can actually accept this passenger's seat request.
+    // Online-but-paused and full vehicles must not be offered as bookable options.
     return taxis
-      .filter((t) => t.isOnline)
+      .filter((t) => t.isOnline && t.acceptingRequests && t.availableSeats > 0)
       .map((t) => {
         const pickupDistKm = haversineDistanceKm(pickup.lat, pickup.lng, t.lat, t.lng);
         const pickupEtaMin = estimateEtaMinutes(pickupDistKm);

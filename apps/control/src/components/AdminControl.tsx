@@ -620,12 +620,27 @@ export function AdminControl() {
                         </td>
                         <td className="py-3 px-4 text-slate-600">{d.associationName}</td>
                         <td className="py-3 px-4 font-mono tabular-nums text-slate-600">
-                          {d.licenceExpiry}
+                          <div>{d.licenceExpiry}</div>
+                          <div className={`mt-1 text-[10px] font-semibold ${
+                            !d.licenceExpiryAt
+                              ? 'text-amber-700'
+                              : d.licenceExpiryAt.toMillis() >= Date.now()
+                                ? 'text-emerald-700'
+                                : 'text-red-700'
+                          }`}>
+                            {!d.licenceExpiryAt
+                              ? 'Re-submission required'
+                              : d.licenceExpiryAt.toMillis() >= Date.now()
+                                ? 'Valid'
+                                : 'Expired'}
+                          </div>
                         </td>
                         <td className="py-3 px-4 capitalize font-semibold">{d.reviewStatus}</td>
                         <td className="py-3 px-4 text-right space-x-1.5">
                           <button
                             type="button"
+                            disabled={!d.licenceExpiryAt || d.licenceExpiryAt.toMillis() < Date.now()}
+                            title={!d.licenceExpiryAt ? 'This legacy record must be re-submitted with a verifiable expiry date.' : undefined}
                             onClick={() =>
                               void runAdminTask(
                                 `doc_ok_${d.id}`,
@@ -640,7 +655,7 @@ export function AdminControl() {
                                 `Verified PrDP ${d.pdpNumber}.`
                               )
                             }
-                            className="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-700"
+                            className="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
                           >
                             Verify
                           </button>

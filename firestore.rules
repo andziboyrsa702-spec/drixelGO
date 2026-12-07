@@ -594,9 +594,9 @@ service cloud.firestore {
           || (
             // Action 3: Driver confirms boarding & starts trip
             existing().driverUid == request.auth.uid
-            && existing().status in ['accepted', 'arrived', 'boarded']
-            && incoming().status in ['boarded', 'in_progress']
-            && incoming().boardingMethod in ['driver_confirmed', 'pin_verified']
+            && existing().status in ['accepted', 'arrived']
+            && incoming().status == 'in_progress'
+            && incoming().boardingMethod == 'pin_verified'
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'boardingMethod', 'updatedAt'])
           )
           || (

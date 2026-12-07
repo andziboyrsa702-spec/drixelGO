@@ -9,6 +9,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  Vibration,
   View,
 } from 'react-native';
 import * as Location from 'expo-location';
@@ -144,6 +145,23 @@ export function DispatchScreen({
     () => taxiBookings.filter((b) => b.status === 'requested'),
     [taxiBookings]
   );
+
+  // Keep a repeating foreground vibration active while at least one request
+  // awaits a response. Cleanup stops the alert as soon as the queue clears.
+  const incomingRequestKey = incomingRequests
+    .map((request) => request.id)
+    .sort()
+    .join('|');
+
+  useEffect(() => {
+    if (!incomingRequestKey) {
+      Vibration.cancel();
+      return;
+    }
+
+    Vibration.vibrate([0, 500, 250, 500], true);
+    return () => Vibration.cancel();
+  }, [incomingRequestKey]);
 
   const activeTrips = useMemo(
     () =>
@@ -662,23 +680,7 @@ export function DispatchScreen({
                   </Pressable>
                 </View>
 
-                <Pressable
-                  disabled={busyId !== null}
-                  onPress={() =>
-                    void runAction(
-                      `man_${trip.id}`,
-                      () =>
-                        confirmPassengerBoardingAndStartTrip({
-                          bookingId: trip.id,
-                          method: 'driver_confirmed',
-                        }),
-                      `${trip.passengerName} confirmed onboard!`
-                    )
-                  }
-                  style={styles.quickBoardBtn}
-                >
-                  <Text style={styles.quickBoardText}>Confirm Boarding (No PIN)</Text>
-                </Pressable>
+
               </View>
             )}
 

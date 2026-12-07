@@ -1,0 +1,37 @@
+name: DrixGO CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches:
+      - main
+      - "work/**"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Type-check apps and build Control
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Type-check shared package
+        run: npm run lint:shared
+      - name: Type-check Passenger app
+        run: npm run lint:passenger
+      - name: Type-check Driver app
+        run: npm run lint:driver
+      - name: Type-check Control app
+        run: npm run lint:control
+      - name: Build Control app
+        run: npm run build:control

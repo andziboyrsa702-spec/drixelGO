@@ -506,6 +506,7 @@ export function DispatchScreen({
       </View>
 
       {pendingSeatChanges>0&&<View style={styles.offlineQueue}><Text style={styles.offlineQueueText}>{pendingSeatChanges} seat change(s) waiting to sync. Passenger availability is unchanged until server confirmation.</Text><Pressable onPress={()=>void syncSeatQueue()}><Text style={styles.retryText}>Retry</Text></Pressable></View>}
+      {undoState&&<View style={styles.undoBanner}><Text style={styles.undoText}>Seat count changed.</Text><Pressable onPress={()=>{const old=undoState;setUndoState(null);void runAction('undo',()=>updateTaxiOccupancyAtomic(activeTaxi.id,()=>({capacity:old.capacity,occupiedSeats:old.occupiedSeats,acceptingRequests:old.acceptingRequests})),'Previous seat count restored.');}}><Text style={styles.undoAction}>Undo</Text></Pressable></View>}
       {/* Atomic Live Seat Capacity Control */}
       <View style={styles.card}>
         <View style={styles.cardHeaderRow}>
@@ -570,11 +571,10 @@ export function DispatchScreen({
             onPress={() =>
               void runAction(
                 'full',
-                () =>
-                  updateTaxiOccupancyAtomic(activeTaxi.id, (cur) => ({
-                    occupiedSeats: cur.capacity - (cur.reservedSeats ?? 0),
-                    acceptingRequests: false,
-                  })),
+                async () => {
+                  setUndoState({capacity:activeTaxi.capacity,occupiedSeats:activeTaxi.occupiedSeats,acceptingRequests:activeTaxi.acceptingRequests});
+                  await updateTaxiOccupancyAtomic(activeTaxi.id, (cur) => ({occupiedSeats:cur.capacity-(cur.reservedSeats??0),acceptingRequests:false}));
+                },
                 'Marked taxi FULL.'
               )
             }
@@ -588,11 +588,10 @@ export function DispatchScreen({
             onPress={() =>
               void runAction(
                 'empty',
-                () =>
-                  updateTaxiOccupancyAtomic(activeTaxi.id, (cur) => ({
-                    occupiedSeats: 0,
-                    acceptingRequests: cur.isOnline,
-                  })),
+                async () => {
+                  setUndoState({capacity:activeTaxi.capacity,occupiedSeats:activeTaxi.occupiedSeats,acceptingRequests:activeTaxi.acceptingRequests});
+                  await updateTaxiOccupancyAtomic(activeTaxi.id, (cur) => ({occupiedSeats:0,acceptingRequests:cur.isOnline}));
+                },
                 'All seats opened.'
               )
             }
@@ -960,6 +959,7 @@ const styles = StyleSheet.create({
   cardTitle: { fontSize: 17, fontWeight: '500', color: '#1A1A1A' },
   pauseChip: { backgroundColor: '#F3F4F6', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 },
   pauseChipText: { fontSize: 11, fontWeight: '700', color: '#111827' },
+  undoBanner:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',padding:12,borderRadius:10,backgroundColor:'#F1EEE8'},undoText:{color:'#1A1A1A',fontSize:13},undoAction:{color:'#E8590C',fontWeight:'700'},
   offlineQueue:{flexDirection:'row',alignItems:'center',gap:8,padding:10,borderRadius:10,backgroundColor:'#FFF4E0'},offlineQueueText:{flex:1,color:'#92400E',fontSize:12},retryText:{color:'#92400E',fontWeight:'700'},
   seatSummary:{flexDirection:'row',alignItems:'center',gap:12,paddingVertical:6},
   seatCount:{fontSize:36,fontWeight:'500',color:'#1A1A1A',minWidth:56},

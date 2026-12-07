@@ -4,6 +4,8 @@ import { Ionicons } from '@expo/vector-icons';
 import {
   formatTimestamp,
   formatZar,
+  haversineDistanceKm,
+  estimateEtaMinutes,
   rateBookingParticipant,
 } from '@drixgo/shared';
 import { usePassenger } from '../context/PassengerContext';
@@ -11,7 +13,7 @@ import { COLORS } from '../theme';
 import { PayFastCheckout } from '../components/PayFastCheckout';
 
 export function TripsScreen() {
-  const { firebaseUser, bookings, setAuthModalOpen } = usePassenger();
+  const { firebaseUser, bookings, taxis, userLocation, gpsLive, setAuthModalOpen } = usePassenger();
   const [checkoutBookingId, setCheckoutBookingId] = useState<string | null>(null);
 
   if (!firebaseUser) {
@@ -63,6 +65,29 @@ export function TripsScreen() {
           <Text style={styles.addr}>
             {b.pickupAddress} → {b.destinationAddress}
           </Text>
+          {['requested', 'accepted', 'arrived', 'boarded', 'in_progress'].includes(b.status) && (() => {
+            const liveTaxi = taxis.find((taxi) => taxi.id === b.taxiId);
+            const distanceKm = liveTaxi && gpsLive
+              ? haversineDistanceKm(userLocation.lat, userLocation.lng, liveTaxi.lat, liveTaxi.lng)
+              : null;
+            return (
+              <View style={styles.trackingCard}>
+                <View style={styles.trackingTop}>
+                  <Ionicons name="navigate-circle" size={20} color={COLORS.navy900} />
+                  <Text style={styles.trackingTitle}>Live ride tracking</Text>
+                  <View style={[styles.liveDot, { backgroundColor: liveTaxi?.isOnline ? COLORS.emerald600 : COLORS.amber600 }]} />
+                  <Text style={styles.trackingState}>{liveTaxi?.isOnline ? 'LIVE' : 'UPDATING'}</Text>
+                </View>
+                <Text style={styles.trackingModel}>{liveTaxi?.vehicleModel || 'Your assigned taxi'} · {b.registrationPlate}</Text>
+                {distanceKm !== null ? (
+                  <Text style={styles.trackingDetail}>{distanceKm.toFixed(1)} km from your current location · Approx. {estimateEtaMinutes(distanceKm)} min</Text>
+                ) : (
+                  <Text style={styles.trackingDetail}>{gpsLive ? 'Waiting for the driver location update…' : 'Enable your location to calculate distance and estimated arrival.'}</Text>
+                )}
+                <Text style={styles.trackingHint}>Distance and ETA update from the driver's latest shared GPS position. Actual arrival times can vary with traffic and stops.</Text>
+              </View>
+            );
+          })()}
 
           <View style={styles.metaGrid}>
             <Text style={styles.metaItem}>
@@ -175,6 +200,14 @@ const styles = StyleSheet.create({
   },
   statusText: { fontSize: 10, fontWeight: '800', color: COLORS.navy800 },
   route: { fontSize: 13, fontWeight: '700', color: COLORS.navy800 },
+  trackingCard: { marginTop: 8, padding: 12, borderRadius: 12, backgroundColor: '#EEF2F7', gap: 5 },
+  trackingTop: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  trackingTitle: { flex: 1, fontSize: 12, fontWeight: '800', color: COLORS.navy900 },
+  liveDot: { width: 7, height: 7, borderRadius: 4 },
+  trackingState: { fontSize: 9, fontWeight: '900', color: COLORS.navy800, letterSpacing: 0.7 },
+  trackingModel: { fontSize: 11, fontWeight: '700', color: COLORS.navy800 },
+  trackingDetail: { fontSize: 12, color: COLORS.navy900, fontWeight: '700' },
+  trackingHint: { fontSize: 10, color: COLORS.slate600, lineHeight: 14 },
   addr: { fontSize: 12, color: COLORS.slate600 },
   metaGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 4 },
   metaItem: { fontSize: 12, color: COLORS.slate600 },

@@ -316,8 +316,7 @@ export async function driverRespondToBooking(
 
         if (
           taxi.verificationStatus !== 'approved' ||
-          !taxi.isOnline ||
-          !taxi.acceptingRequests
+          !taxi.isOnline
         ) {
           throw new Error('This vehicle is no longer approved and available for requests.');
         }

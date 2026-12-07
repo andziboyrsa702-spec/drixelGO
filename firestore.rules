@@ -622,6 +622,13 @@ service cloud.firestore {
               == getAfter(/databases/$(database)/documents/taxis/$(incoming().taxiId)).data.capacity
                 - getAfter(/databases/$(database)/documents/taxis/$(incoming().taxiId)).data.occupiedSeats
                 - taxiReservedSeats(getAfter(/databases/$(database)/documents/taxis/$(incoming().taxiId)).data)
+            && existsAfter(/databases/$(database)/documents/taxis/$(incoming().taxiId))
+            && taxiReservedSeats(getAfter(/databases/$(database)/documents/taxis/$(incoming().taxiId)).data)
+              == taxiReservedSeats(get(/databases/$(database)/documents/taxis/$(incoming().taxiId)).data) + incoming().seatsRequested
+            && getAfter(/databases/$(database)/documents/taxis/$(incoming().taxiId)).data.availableSeats
+              == getAfter(/databases/$(database)/documents/taxis/$(incoming().taxiId)).data.capacity
+                - getAfter(/databases/$(database)/documents/taxis/$(incoming().taxiId)).data.occupiedSeats
+                - taxiReservedSeats(getAfter(/databases/$(database)/documents/taxis/$(incoming().taxiId)).data)
             && exists(/databases/$(database)/documents/driverDocuments/$(incoming().taxiId))
             && get(/databases/$(database)/documents/driverDocuments/$(incoming().taxiId)).data.reviewStatus == 'verified'
             && get(/databases/$(database)/documents/driverDocuments/$(incoming().taxiId)).data.licenceExpiryAt is timestamp

@@ -20,6 +20,7 @@ function makeNotificationId(prefix: string, uid: string): string {
   return `${prefix}_${Date.now()}_${uid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24)}_${suffix}`;
 }
 async function createServerNotification(params: {
+  id?: string;
   recipientUid: string;
   title: string;
   body: string;
@@ -27,7 +28,7 @@ async function createServerNotification(params: {
   bookingId?: string;
 }): Promise<void> {
   if (!params.recipientUid) return;
-  const id = makeNotificationId('event', params.recipientUid);
+  const id = safeText(params.id, 128) || makeNotificationId('event', params.recipientUid);
   await db.collection('notifications').doc(id).set({
     id,
     recipientUid: params.recipientUid,
@@ -76,7 +77,7 @@ export const notifyAdminsOfIncident = onDocumentCreated(
         : '';
 
     for (const admin of admins.docs) {
-      const id = makeNotificationId('sos', admin.id);
+      const id = `incident_${safeText(event.params.incidentId, 64)}_${safeText(admin.id, 24)}`;
       batch.set(notifications.doc(id), {
         id,
         recipientUid: admin.id,
@@ -274,6 +275,7 @@ export const notifyDriverOfNewBooking = onDocumentCreated(
     if (!booking || booking.status !== 'requested') return;
 
     await createServerNotification({
+      id: `booking_${safeText(event.params.bookingId, 64)}_new_${safeText(booking.driverUid, 24)}`,
       recipientUid: safeText(booking.driverUid, 128),
       title: `New Seat Request (${Number(booking.seatsRequested) || 1} seat(s))`,
       body: `${safeText(booking.passengerName, 80)} at ${safeText(booking.pickupAddress, 90)} → ${safeText(booking.destinationAddress, 90)} (R${Number(booking.fareZar || 0).toFixed(0)}).`,
@@ -305,6 +307,7 @@ export const notifyBookingLifecycle = onDocumentUpdated(
       switch (after.status) {
         case 'accepted':
           await createServerNotification({
+            id: `booking_${safeText(bookingId, 64)}_accepted_${safeText(after.passengerUid, 24)}`,
             recipientUid: safeText(after.passengerUid, 128),
             title: 'Seat Request Accepted',
             body: `${plate} is heading to your pickup point. Boarding PIN: ${safeText(after.boardingPin, 4)}.`,
@@ -314,6 +317,7 @@ export const notifyBookingLifecycle = onDocumentUpdated(
           break;
         case 'rejected':
           await createServerNotification({
+            id: `booking_${safeText(bookingId, 64)}_rejected_${safeText(after.passengerUid, 24)}`,
             recipientUid: safeText(after.passengerUid, 128),
             title: 'Seat Request Declined',
             body: `${plate} could not take your request. Choose another available taxi.`,
@@ -323,6 +327,7 @@ export const notifyBookingLifecycle = onDocumentUpdated(
           break;
         case 'expired':
           await createServerNotification({
+            id: `booking_${safeText(bookingId, 64)}_expired_${safeText(after.passengerUid, 24)}`,
             recipientUid: safeText(after.passengerUid, 128),
             title: 'Seat Request Expired',
             body: 'No driver accepted your request before the response window ended. Please choose another available vehicle.',
@@ -332,6 +337,7 @@ export const notifyBookingLifecycle = onDocumentUpdated(
           break;
         case 'arrived':
           await createServerNotification({
+            id: `booking_${safeText(bookingId, 64)}_arrived_${safeText(after.passengerUid, 24)}`,
             recipientUid: safeText(after.passengerUid, 128),
             title: 'Your Taxi Has Arrived',
             body: `${plate} is at your pickup point. Share your 4-digit PIN when boarding.`,
@@ -341,6 +347,7 @@ export const notifyBookingLifecycle = onDocumentUpdated(
           break;
         case 'in_progress':
           await createServerNotification({
+            id: `booking_${safeText(bookingId, 64)}_in_progress_${safeText(after.passengerUid, 24)}`,
             recipientUid: safeText(after.passengerUid, 128),
             title: 'Boarding Confirmed — Trip Started',
             body: `You are on board ${plate} heading to ${destination}.`,
@@ -350,6 +357,7 @@ export const notifyBookingLifecycle = onDocumentUpdated(
           break;
         case 'completed':
           await createServerNotification({
+            id: `booking_${safeText(bookingId, 64)}_completed_${safeText(after.passengerUid, 24)}`,
             recipientUid: safeText(after.passengerUid, 128),
             title: 'Trip Completed',
             body: `Arrived at ${destination}. Fare: R${Number(after.fareZar || 0).toFixed(2)}. Payment remains pending until confirmed.`,
@@ -359,6 +367,7 @@ export const notifyBookingLifecycle = onDocumentUpdated(
           break;
         case 'cancelled':
           await createServerNotification({
+            id: `booking_${safeText(bookingId, 64)}_cancelled_${safeText(after.driverUid, 24)}`,
             recipientUid: safeText(after.driverUid, 128),
             title: 'Seat Request Cancelled',
             body: `${passenger} cancelled their request on ${plate}.`,
@@ -371,6 +380,7 @@ export const notifyBookingLifecycle = onDocumentUpdated(
 
     if (before.paymentStatus !== 'paid' && after.paymentStatus === 'paid') {
       await createServerNotification({
+        id: `booking_${safeText(bookingId, 64)}_paid_${safeText(after.passengerUid, 24)}`,
         recipientUid: safeText(after.passengerUid, 128),
         title: 'Payment Confirmed',
         body: `Payment of R${Number(after.fareZar || 0).toFixed(2)} for ${safeText(after.registrationPlate, 20)} has been confirmed.`,

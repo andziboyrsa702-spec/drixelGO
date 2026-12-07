@@ -499,6 +499,13 @@ export function AdminControl() {
                             <div className="text-[11px] text-slate-500">
                               {t.vehicleModel} ({t.vehicleYear})
                             </div>
+                            {t.vehiclePhotoUrl ? (
+                              <a href={t.vehiclePhotoUrl} target="_blank" rel="noreferrer" className="mt-2 inline-block">
+                                <img src={t.vehiclePhotoUrl} alt={`${t.registrationPlate} vehicle`} className="h-14 w-24 rounded-lg border border-slate-200 object-cover" />
+                              </a>
+                            ) : (
+                              <span className="mt-2 inline-block rounded bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-700">Vehicle photo missing</span>
+                            )}
                           </td>
                           <td className="py-3 px-4">
                             <div className="font-semibold text-zinc-900">{t.driverName}</div>

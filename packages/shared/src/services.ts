@@ -916,6 +916,14 @@ export async function adminUpdateTaxiVerification(
 ): Promise<void> {
   const path = `taxis/${taxiId}`;
   try {
+    if (verificationStatus === 'approved') {
+      const taxiSnap = await getDoc(doc(db, 'taxis', taxiId));
+      if (!taxiSnap.exists()) throw new Error('Vehicle record not found.');
+      const taxi = taxiSnap.data() as TaxiVehicle;
+      if (!taxi.vehiclePhotoUrl) {
+        throw new Error('Upload and review an actual vehicle photo before approving this vehicle.');
+      }
+    }
     await updateDoc(doc(db, 'taxis', taxiId), {
       verificationStatus,
       isOnline: verificationStatus === 'approved',

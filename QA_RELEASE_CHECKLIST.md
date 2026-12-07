@@ -59,6 +59,7 @@ This checklist is the acceptance plan for the Passenger, Driver and Control appl
 
 ## Current evidence status
 
-- The latest automated run is tracked in PR #7. The reservation, KYC-age and SOS rule tests were added to CI but have not yet been confirmed green.
+- GitHub Actions run 208 passed all three emulator tests: the 16-way/four-seat reservation race, under-18/adult KYC rule checks, and valid/invalid SOS rule checks. That run then failed the Driver type-check because the new Task Manager package had not yet been declared.
+- `expo-task-manager` is now declared for the Driver app and the root lockfile has been updated. The latest dependency revision still needs a fresh CI run before it can be called green.
 - Physical Android/iOS tests and release verification have not been performed from this coding session.
 - The model picker and registration preview are implemented; individual generated model images still need to be added as app assets and connected to each catalogue entry. Driver-uploaded real vehicle photos remain the evidence used for verification.

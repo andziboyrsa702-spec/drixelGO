@@ -158,6 +158,7 @@ export async function uploadVehiclePhotoAndAttach(params: {
   driverUid: string;
   taxiId: string;
   localUri: string;
+  photoKind?: 'front' | 'back' | 'interior' | 'plate';
 }): Promise<string> {
   const user = getActiveAuth().currentUser;
   if (!user || user.uid !== params.driverUid) throw new Error('Sign in as the vehicle owner before uploading its photo.');
@@ -167,7 +168,9 @@ export async function uploadVehiclePhotoAndAttach(params: {
   if (!taxiSnap.exists() || (taxiSnap.data() as TaxiVehicle).driverUid !== params.driverUid) {
     throw new Error('This vehicle is not registered to the signed-in driver.');
   }
-  const previousPhotoUrl = (taxiSnap.data() as TaxiVehicle).vehiclePhotoUrl || '';
+  const photoKind = params.photoKind || 'front';
+  const taxiData = taxiSnap.data() as TaxiVehicle;
+  const previousPhotoUrl = photoKind === 'front' ? (taxiData.vehiclePhotoUrl || '') : ((taxiData.vehiclePhotos as any)?.[photoKind] || '');
   const response = await fetch(params.localUri);
   if (!response.ok) throw new Error('Could not read the selected vehicle photo.');
   const blob = await response.blob();
@@ -175,11 +178,11 @@ export async function uploadVehiclePhotoAndAttach(params: {
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(contentType)) throw new Error('Vehicle photos must be JPG, PNG, or WebP images.');
   if (blob.size <= 0 || blob.size > 8 * 1024 * 1024) throw new Error('Vehicle photo must be smaller than 8 MB.');
   const extension = contentType === 'image/png' ? 'png' : contentType === 'image/webp' ? 'webp' : 'jpg';
-  const objectRef = storageRef(storage, `vehiclePhotos/${params.driverUid}/${params.taxiId}/vehicle-${Date.now()}.${extension}`);
+  const objectRef = storageRef(storage, `vehiclePhotos/${params.driverUid}/${params.taxiId}/${photoKind}-${Date.now()}.${extension}`);
   await uploadBytes(objectRef, blob, { contentType });
   const photoUrl = await getDownloadURL(objectRef);
   try {
-    await updateDoc(taxiRef, { vehiclePhotoUrl: photoUrl, updatedAt: serverTimestamp() });
+    await updateDoc(taxiRef, photoKind === 'front' ? { vehiclePhotoUrl: photoUrl, [`vehiclePhotos.${photoKind}`]: photoUrl, updatedAt: serverTimestamp() } : { [`vehiclePhotos.${photoKind}`]: photoUrl, updatedAt: serverTimestamp() });
     if (previousPhotoUrl && previousPhotoUrl !== photoUrl) {
       await deleteObject(storageRef(storage, previousPhotoUrl)).catch(() => undefined);
     }

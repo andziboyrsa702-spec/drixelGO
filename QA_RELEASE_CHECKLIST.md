@@ -18,7 +18,7 @@ This checklist is the acceptance plan for the Passenger, Driver and Control appl
 - [ ] Driver accepts, declines, arrives, verifies boarding PIN, starts trip and completes it.
 - [ ] Passenger sees each lifecycle state, live/offline taxi state, distance/ETA when their GPS is available, and final receipt.
 - [ ] Confirm cancellation, request expiry, driver rejection and trip completion release reserved seats exactly once.
-- [ ] Confirm the driver photo and the verified vehicle's actual photos are shown; registration is checked by Control.
+- [ ] Confirm the driver profile photo and verified vehicle front photo are shown; the passenger's active-trip vehicle photo carries the booking registration overlay, which Control must verify against the actual plate evidence.
 
 ## Driver, vehicle and KYC
 

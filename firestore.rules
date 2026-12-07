@@ -192,7 +192,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'driverUid', 'taxiId', 'licenceCode', 'pdpNumber',
           'operatingPermitRef', 'associationName', 'licenceExpiry',
-          'reviewStatus', 'reviewNotes', 'createdAt', 'updatedAt'
+          'reviewStatus', 'reviewNotes', 'licenceExpiryAt', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
         && isValidId(data.driverUid)
@@ -202,6 +202,7 @@ service cloud.firestore {
         && isStringBounded(data.operatingPermitRef, 2, 60)
         && isStringBounded(data.associationName, 0, 100)
         && isStringBounded(data.licenceExpiry, 4, 20)
+        && (!data.keys().hasAny(['licenceExpiryAt']) || data.licenceExpiryAt is timestamp)
         && data.reviewStatus in ['pending', 'verified', 'rejected']
         && isStringBounded(data.reviewNotes, 0, 240)
         && data.createdAt is timestamp
@@ -475,6 +476,14 @@ service cloud.firestore {
             existing().driverUid == request.auth.uid
             && incoming().driverUid == existing().driverUid
             && incoming().verificationStatus == existing().verificationStatus
+            // A driver cannot put a vehicle online until its linked KYC record is
+            // approved and the professional driving licence is still valid.
+            && (incoming().isOnline == false || (
+              exists(/databases/$(database)/documents/driverDocuments/$(taxiId))
+              && get(/databases/$(database)/documents/driverDocuments/$(taxiId)).data.reviewStatus == 'verified'
+              && get(/databases/$(database)/documents/driverDocuments/$(taxiId)).data.licenceExpiryAt is timestamp
+              && get(/databases/$(database)/documents/driverDocuments/$(taxiId)).data.licenceExpiryAt >= request.time
+            ))
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'capacity', 'occupiedSeats', 'availableSeats', 'occupancyStatus',
               'isOnline', 'acceptingRequests', 'routeId', 'routeName',
@@ -517,7 +526,12 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          isAdmin() || (
+          (isAdmin() && (
+            incoming().reviewStatus != 'verified' || (
+              incoming().licenceExpiryAt is timestamp
+              && incoming().licenceExpiryAt >= request.time
+            )
+          )) || (
             existing().driverUid == request.auth.uid
             && incoming().reviewStatus == 'pending'
             && incoming().diff(existing()).affectedKeys().hasOnly([
@@ -563,6 +577,10 @@ service cloud.firestore {
             && get(/databases/$(database)/documents/taxis/$(incoming().taxiId)).data.isOnline == true
             && get(/databases/$(database)/documents/taxis/$(incoming().taxiId)).data.acceptingRequests == true
             && get(/databases/$(database)/documents/taxis/$(incoming().taxiId)).data.availableSeats >= incoming().seatsRequested
+            && exists(/databases/$(database)/documents/driverDocuments/$(incoming().taxiId))
+            && get(/databases/$(database)/documents/driverDocuments/$(incoming().taxiId)).data.reviewStatus == 'verified'
+            && get(/databases/$(database)/documents/driverDocuments/$(incoming().taxiId)).data.licenceExpiryAt is timestamp
+            && get(/databases/$(database)/documents/driverDocuments/$(incoming().taxiId)).data.licenceExpiryAt >= request.time
           )
         );
 
@@ -582,6 +600,12 @@ service cloud.firestore {
             existing().driverUid == request.auth.uid
             && existing().status == 'requested'
             && incoming().status in ['accepted', 'rejected']
+            && (incoming().status != 'accepted' || (
+              exists(/databases/$(database)/documents/driverDocuments/$(existing().taxiId))
+              && get(/databases/$(database)/documents/driverDocuments/$(existing().taxiId)).data.reviewStatus == 'verified'
+              && get(/databases/$(database)/documents/driverDocuments/$(existing().taxiId)).data.licenceExpiryAt is timestamp
+              && get(/databases/$(database)/documents/driverDocuments/$(existing().taxiId)).data.licenceExpiryAt >= request.time
+            ))
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancelReason', 'updatedAt'])
           )
           || (

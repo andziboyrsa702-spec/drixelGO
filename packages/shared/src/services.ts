@@ -1,4 +1,5 @@
 import {
+  Timestamp,
   deleteDoc,
   doc,
   getDoc,
@@ -642,7 +643,21 @@ export async function registerDriverVehicleAndDocs(params: {
   isAdminAutoApprove?: boolean;
 }): Promise<string> {
   const taxiId = sanitizeId('taxi');
-  const docId = sanitizeId('kyc');
+  // Use the taxi ID as the KYC document ID so Firestore rules can verify
+  // the exact vehicle's approval without an unsafe client-side query.
+  const docId = taxiId;
+  const expiryText = params.licenceExpiry.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(expiryText)) {
+    throw new Error('Enter the licence expiry date as YYYY-MM-DD.');
+  }
+  const licenceExpiryAt = new Date(`${expiryText}T23:59:59.999Z`);
+  if (
+    Number.isNaN(licenceExpiryAt.getTime()) ||
+    licenceExpiryAt.toISOString().slice(0, 10) !== expiryText ||
+    licenceExpiryAt.getTime() < Date.now()
+  ) {
+    throw new Error('The licence expiry date is invalid or has already passed.');
+  }
   const cap = Math.max(4, Math.min(30, Math.round(params.capacity)));
   const fare = Math.max(
     5,
@@ -694,7 +709,8 @@ export async function registerDriverVehicleAndDocs(params: {
       pdpNumber: clampStr(params.pdpNumber, 40),
       operatingPermitRef: clampStr(params.operatingPermitRef, 60),
       associationName: clampStr(params.associationName, 100),
-      licenceExpiry: clampStr(params.licenceExpiry, 20),
+      licenceExpiry: expiryText,
+      licenceExpiryAt: Timestamp.fromDate(licenceExpiryAt),
       reviewStatus: params.isAdminAutoApprove ? 'verified' : 'pending',
       reviewNotes: params.isAdminAutoApprove ? 'Auto-verified by DrixGO Control Admin' : '',
       createdAt: serverTimestamp(),

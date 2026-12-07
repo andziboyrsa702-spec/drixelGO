@@ -111,6 +111,8 @@ export interface DriverDocument {
   operatingPermitRef: string;
   associationName: string;
   licenceExpiry: string;
+  /** Server-enforced expiry instant for the submitted licence (end of expiry day, UTC). */
+  licenceExpiryAt?: Timestamp | null;
   reviewStatus: 'pending' | 'verified' | 'rejected';
   reviewNotes: string;
   createdAt?: Timestamp | null;

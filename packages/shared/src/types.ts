@@ -83,6 +83,7 @@ export interface TaxiVehicle {
   registrationPlate: string;
   vehicleModel: string;
   vehiclePhotoUrl?: string;
+  vehiclePhotos?: Partial<Record<'front'|'back'|'interior'|'plate',string>>;
   operatorUid?: string;
   operatorName?: string;
   vehicleYear: number;

@@ -378,6 +378,7 @@ export function DispatchScreen({
   const canStartService = isApproved && hasValidKyc;
 
   return (
+    <>
     <ScrollView style={styles.root} contentContainerStyle={styles.content}>
       {/* UBER-STYLE LIVE STREET MAP WITH REAL ROADS & DETECTED RANKS */}
       <View style={styles.mapWrap}>
@@ -863,6 +864,7 @@ export function DispatchScreen({
           </View>}
         </View>
       </Modal>
+    </>
   );
 }
 

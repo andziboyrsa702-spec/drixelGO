@@ -29,7 +29,7 @@ function PassengerShell() {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
-      <StatusBar style="light" backgroundColor={COLORS.navy900} />
+      <StatusBar style="dark" backgroundColor={COLORS.surface} />
 
       {/* Mobile Top App Bar */}
       <View style={styles.header}>
@@ -185,25 +185,27 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: COLORS.navy900 },
+  safeArea: { flex: 1, backgroundColor: COLORS.surface },
   header: {
     height: 56,
-    backgroundColor: COLORS.navy900,
+    backgroundColor: COLORS.white,
+    borderBottomWidth: 0.5,
+    borderBottomColor: COLORS.slate200,
     paddingHorizontal: 16,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  brandText: { color: COLORS.white, fontSize: 20, fontWeight: '900', letterSpacing: -0.4 },
+  brandText: { color: COLORS.navy900, fontSize: 20, fontWeight: '500', letterSpacing: -0.4 },
   brandAccent: { color: COLORS.lime },
   rolePill: {
-    backgroundColor: 'rgba(255,255,255,0.14)',
+    backgroundColor: COLORS.slate100,
     paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: 5,
   },
-  rolePillText: { color: COLORS.white, fontSize: 9, fontWeight: '700', letterSpacing: 0.8 },
+  rolePillText: { color: COLORS.slate600, fontSize: 9, fontWeight: '500', letterSpacing: 0.8 },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   iconBtn: { padding: 8, position: 'relative' },
   badge: {
@@ -229,7 +231,7 @@ const styles = StyleSheet.create({
     gap: 6,
     maxWidth: 130,
   },
-  profileBtnText: { color: COLORS.white, fontSize: 12, fontWeight: '700' },
+  profileBtnText: { color: COLORS.navy900, fontSize: 12, fontWeight: '500' },
   signInPill: {
     backgroundColor: COLORS.lime,
     paddingHorizontal: 14,
@@ -250,5 +252,5 @@ const styles = StyleSheet.create({
   },
   tabItem: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3 },
   tabLabel: { fontSize: 11, fontWeight: '600', color: COLORS.slate400 },
-  tabLabelActive: { color: COLORS.navy900, fontWeight: '800' },
+  tabLabelActive: { color: COLORS.navy900, fontWeight: '700' },
 });

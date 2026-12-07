@@ -25,6 +25,7 @@ import {
 import { useControl } from '../context/ControlContext.tsx';
 import {
   adminDeleteTaxi,
+  adminMigrateLegacyDriverDocuments,
   adminPurgeLegacyDemoData,
   adminReviewDriverDocument,
   adminSavePlatformConfig,
@@ -591,10 +592,25 @@ export function AdminControl() {
 
             {/* Driver Licence & Operating Permit Compliance Records */}
             <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-              <div className="px-5 py-4 border-b border-slate-200">
+              <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
                 <h2 className="font-display text-base font-bold text-zinc-900">
                   Driver Licences & Operating Permits ({driverDocuments.length})
                 </h2>
+                <button
+                  type="button"
+                  disabled={busy === 'migrate_kyc'}
+                  onClick={() => {
+                    if (!window.confirm('Migrate legacy driver documents to taxi-linked records? This will not approve expired documents.')) return;
+                    void runAdminTask(
+                      'migrate_kyc',
+                      async () => { await adminMigrateLegacyDriverDocuments(actorUid, actorEmail); },
+                      'Legacy KYC migration completed. Review the expiry status of migrated records before approving vehicles.'
+                    );
+                  }}
+                  className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
+                >
+                  {busy === 'migrate_kyc' ? 'Migrating…' : 'Migrate legacy KYC'}
+                </button>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">

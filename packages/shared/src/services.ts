@@ -1,7 +1,9 @@
 import {
   Timestamp,
+  collection,
   deleteDoc,
   doc,
+  getDocs,
   getDoc,
   runTransaction,
   serverTimestamp,
@@ -789,6 +791,63 @@ export async function adminUpdateTaxiVerification(
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
+}
+
+/**
+ * One-time admin migration for KYC records created before document IDs were
+ * linked to taxi IDs. It preserves the review decision but adds the expiry
+ * timestamp required by the current Firestore booking/online rules.
+ */
+export async function adminMigrateLegacyDriverDocuments(
+  actorUid: string,
+  actorEmail: string
+): Promise<number> {
+  const snapshot = await getDocs(collection(db, 'driverDocuments'));
+  const legacyDocs = [...snapshot.docs].sort((a, b) => {
+    const aTime = (a.data().updatedAt as { toMillis?: () => number } | undefined)?.toMillis?.() ?? 0;
+    const bTime = (b.data().updatedAt as { toMillis?: () => number } | undefined)?.toMillis?.() ?? 0;
+    return bTime - aTime;
+  });
+  let migrated = 0;
+
+  for (const legacySnap of legacyDocs) {
+    const legacy = legacySnap.data() as DriverDocument;
+    const taxiId = legacy.taxiId?.trim();
+    const expiryText = legacy.licenceExpiry?.trim() ?? '';
+    if (!taxiId || legacySnap.id === taxiId || !/^[a-zA-Z0-9_-]{1,64}$/.test(taxiId)) continue;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(expiryText)) continue;
+
+    const expiryDate = new Date(`${expiryText}T23:59:59.999Z`);
+    if (
+      Number.isNaN(expiryDate.getTime()) ||
+      expiryDate.toISOString().slice(0, 10) !== expiryText
+    ) continue;
+
+    const targetRef = doc(db, 'driverDocuments', taxiId);
+    const targetSnap = await getDoc(targetRef);
+    if (targetSnap.exists()) continue;
+
+    await setDoc(targetRef, {
+      ...legacy,
+      id: taxiId,
+      taxiId,
+      licenceExpiryAt: Timestamp.fromDate(expiryDate),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    migrated += 1;
+  }
+
+  await writeAuditLog({
+    actorUid,
+    actorEmail,
+    action: 'KYC_LEGACY_MIGRATION',
+    targetType: 'driverDocuments',
+    targetId: 'legacy_records',
+    summary: `Migrated ${migrated} legacy driver document record(s) to taxi-linked KYC records.`,
+  });
+
+  return migrated;
 }
 
 export async function adminReviewDriverDocument(

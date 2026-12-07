@@ -533,6 +533,61 @@ export async function completeTripAndReleaseSeat(bookingId: string): Promise<voi
   }
 }
 
+export async function driverConfirmCashPayment(bookingId: string): Promise<void> {
+  const path = `bookings/${bookingId}`;
+  try {
+    const currentUid = getActiveAuth().currentUser?.uid;
+    if (!currentUid) throw new Error('Sign in as the assigned driver to confirm cash payment.');
+
+    const booking = await runTransaction(db, async (tx) => {
+      const bookingRef = doc(db, 'bookings', bookingId);
+      const bookingSnap = await tx.get(bookingRef);
+      if (!bookingSnap.exists()) throw new Error('Booking not found.');
+      const current = bookingSnap.data() as SeatBooking;
+
+      if (current.driverUid !== currentUid) {
+        throw new Error('Only the assigned driver can confirm this cash payment.');
+      }
+      if (current.status !== 'completed') {
+        throw new Error('Complete the trip before confirming cash payment.');
+      }
+      if (current.paymentMethod !== 'cash') {
+        throw new Error('Only cash payments can be confirmed manually. Card and wallet payments require provider confirmation.');
+      }
+      if (current.paymentStatus !== 'pending') {
+        throw new Error('This payment is not pending confirmation.');
+      }
+
+      tx.update(bookingRef, {
+        paymentStatus: 'paid',
+        updatedAt: serverTimestamp(),
+      });
+      return current;
+    });
+
+    await createNotification({
+      recipientUid: booking.passengerUid,
+      title: 'Cash Payment Confirmed',
+      body: `Your cash payment of R${booking.fareZar.toFixed(2)} was confirmed by the driver.`,
+      type: 'payout',
+      bookingId,
+    });
+    await writeAuditLog({
+      actorUid: currentUid,
+      actorEmail: getActiveAuth().currentUser?.email || '',
+      action: 'CONFIRM_CASH_PAYMENT',
+      targetType: 'booking',
+      targetId: bookingId,
+      summary: `Driver confirmed cash payment for ${booking.registrationPlate}.`,
+    });
+  } catch (error) {
+    if (error instanceof Error && !error.message.includes('Missing or insufficient permissions')) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function cancelBookingByPassenger(
   booking: SeatBooking,
   reason: string,

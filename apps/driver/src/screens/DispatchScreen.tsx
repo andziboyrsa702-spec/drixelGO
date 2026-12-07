@@ -493,11 +493,11 @@ export function DispatchScreen({
           </Pressable>
         </View>
 
-        <SeatMatrix capacity={activeTaxi.capacity} occupiedSeats={activeTaxi.occupiedSeats} />
+        <View style={styles.seatSummary}><Text style={styles.seatCount}>{Math.max(0, activeTaxi.capacity - activeTaxi.occupiedSeats - (activeTaxi.reservedSeats ?? 0))}</Text><View style={{flex:1}}><Text style={styles.seatSummaryTitle}>Seats available</Text><Text style={styles.seatSummaryMeta}>{activeTaxi.occupiedSeats} boarded · {activeTaxi.reservedSeats ?? 0} reserved · {activeTaxi.capacity} total</Text></View><Text style={styles.fullLabel}>{activeTaxi.availableSeats <= 0 ? 'FULL' : 'OPEN'}</Text></View><SeatMatrix capacity={activeTaxi.capacity} occupiedSeats={activeTaxi.occupiedSeats} />
 
         <View style={styles.seatBtnGrid}>
           <Pressable
-            disabled={busyId !== null}
+            disabled={busyId !== null || activeTaxi.occupiedSeats + (activeTaxi.reservedSeats ?? 0) >= activeTaxi.capacity}
             onPress={() =>
               void runAction(
                 'inc',
@@ -515,7 +515,7 @@ export function DispatchScreen({
           </Pressable>
 
           <Pressable
-            disabled={busyId !== null}
+            disabled={busyId !== null || activeTaxi.occupiedSeats <= 0}
             onPress={() =>
               void runAction(
                 'dec',
@@ -542,7 +542,7 @@ export function DispatchScreen({
                 'full',
                 () =>
                   updateTaxiOccupancyAtomic(activeTaxi.id, (cur) => ({
-                    occupiedSeats: cur.capacity,
+                    occupiedSeats: cur.capacity - (cur.reservedSeats ?? 0),
                     acceptingRequests: false,
                   })),
                 'Marked taxi FULL.'
@@ -930,6 +930,11 @@ const styles = StyleSheet.create({
   cardTitle: { fontSize: 17, fontWeight: '500', color: '#1A1A1A' },
   pauseChip: { backgroundColor: '#F3F4F6', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 },
   pauseChipText: { fontSize: 11, fontWeight: '700', color: '#111827' },
+  seatSummary:{flexDirection:'row',alignItems:'center',gap:12,paddingVertical:6},
+  seatCount:{fontSize:36,fontWeight:'500',color:'#1A1A1A',minWidth:56},
+  seatSummaryTitle:{fontSize:14,fontWeight:'500',color:'#1A1A1A'},
+  seatSummaryMeta:{fontSize:11,color:'#6B6B6B',marginTop:3},
+  fullLabel:{fontSize:10,fontWeight:'700',color:'#B84700',backgroundColor:'#FFF4E0',paddingHorizontal:9,paddingVertical:5,borderRadius:999},
   seatBtnGrid: { flexDirection: 'row', gap: 10 },
   seatActionBtn: {
     flex: 1,

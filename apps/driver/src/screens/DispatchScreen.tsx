@@ -14,6 +14,7 @@ import {
   View,
 } from 'react-native';
 import * as Location from 'expo-location';
+import * as Notifications from 'expo-notifications';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -167,6 +168,21 @@ export function DispatchScreen({
     }
 
     Vibration.vibrate([0, 500, 250, 500], true);
+    // Also raise a high-priority local alert while Dispatch is active. Remote
+    // background delivery still depends on configured server push delivery.
+    const newest = incomingRequests[0];
+    if (newest) {
+      void Notifications.scheduleNotificationAsync({
+        content: {
+          title: 'New DrixGO ride request',
+          body: newest.passengerName + ' · ' + newest.seatsRequested + ' seat(s) · ' + formatZar(newest.fareZar),
+          sound: 'default',
+          priority: Notifications.AndroidNotificationPriority.MAX,
+          data: { bookingId: newest.id },
+        },
+        trigger: null,
+      }).catch((error) => console.warn('Ride alert could not be displayed:', error));
+    }
     return () => Vibration.cancel();
   }, [incomingRequestKey]);
 

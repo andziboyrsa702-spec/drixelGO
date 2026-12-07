@@ -318,6 +318,7 @@ export function DispatchScreen({
     activeKyc.licenceExpiryAt &&
     activeKyc.licenceExpiryAt.toMillis() >= Date.now()
   );
+  const canStartService = isApproved && hasValidKyc;
 
   return (
     <ScrollView style={styles.root} contentContainerStyle={styles.content}>
@@ -388,7 +389,7 @@ export function DispatchScreen({
           <Ionicons name="alert-circle-outline" size={18} color="#92400E" />
           <Text style={styles.pendingText}>
             Your PrDP/licence record is not verified, is expired, or needs to be re-submitted.
-            DrixGO will keep this vehicle offline until Control approves a valid document.
+            Online service is blocked until a valid document is approved.
           </Text>
         </View>
       )}
@@ -426,16 +427,26 @@ export function DispatchScreen({
 
         <View style={styles.toggleRow}>
           <Pressable
-            disabled={!isApproved || !hasValidKyc && !activeTaxi.isOnline || busyId === 'online'}
+            disabled={(!activeTaxi.isOnline && !canStartService) || busyId === 'online'}
             onPress={() =>
               void runAction(
                 'online',
-                () =>
-                  updateTaxiOccupancyAtomic(activeTaxi.id, (cur) => ({
+                async () => {
+                  if (!activeTaxi.isOnline) {
+                    const permission = await Location.requestForegroundPermissionsAsync();
+                    if (permission.status !== 'granted') {
+                      throw new Error('Allow location access before going online so passengers can see your live vehicle position.');
+                    }
+                    setGpsBroadcast(true);
+                  } else {
+                    setGpsBroadcast(false);
+                  }
+                  await updateTaxiOccupancyAtomic(activeTaxi.id, (cur) => ({
                     isOnline: !cur.isOnline,
                     acceptingRequests: !cur.isOnline && cur.availableSeats > 0,
-                  })),
-                activeTaxi.isOnline ? 'Vehicle set Offline.' : 'Vehicle is now ONLINE!'
+                  }));
+                },
+                activeTaxi.isOnline ? 'Vehicle set Offline.' : 'Vehicle is now ONLINE · sharing GPS.'
               )
             }
             style={[
@@ -449,14 +460,12 @@ export function DispatchScreen({
             </Text>
           </Pressable>
 
-          <Pressable
-            disabled={!activeTaxi.isOnline}
-            onPress={() => setGpsBroadcast((g) => !g)}
-            style={[styles.gpsBtn, gpsBroadcast && styles.gpsBtnActive]}
-          >
-            <Ionicons name="radio" size={16} color={gpsBroadcast ? '#22C55E' : '#9CA3AF'} />
-            <Text style={styles.gpsBtnText}>{gpsBroadcast ? 'GPS Live' : 'Broadcast GPS'}</Text>
-          </Pressable>
+          <View style={styles.gpsStatus}>
+            <Ionicons name="radio" size={15} color={gpsBroadcast && activeTaxi.isOnline ? COLORS.emerald600 : COLORS.slate500} />
+            <Text style={styles.gpsStatusText}>
+              {activeTaxi.isOnline && gpsBroadcast ? 'Online · sharing GPS' : activeTaxi.isOnline ? 'Online · GPS unavailable' : 'Offline'}
+            </Text>
+          </View>
         </View>
       </View>
 
@@ -893,6 +902,8 @@ const styles = StyleSheet.create({
   powerOnline: { backgroundColor: '#15803D' },
   powerOffline: { backgroundColor: '#27272A', borderWidth: 1, borderColor: '#3F3F46' },
   powerBtnText: { fontSize: 14, fontWeight: '800', color: '#FFFFFF' },
+  gpsStatus: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, minHeight: 48 },
+  gpsStatusText: { fontSize: 11, color: COLORS.slate600, fontWeight: '600' },
   gpsBtn: {
     flex: 1,
     height: 46,

@@ -109,6 +109,8 @@ export interface TaxiVehicle {
 
 export interface DriverDocument {
   id: string;
+  /** Private age declaration, reviewed against identity documents by Control. */
+  driverAge?: number;
   driverUid: string;
   taxiId: string;
   licenceCode: string;

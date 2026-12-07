@@ -41,6 +41,13 @@
         {
           "locationWhenInUsePermission": "Allow DrixGO Passenger to access your location to discover nearby taxis and ranks."
         }
+      ],
+      [
+        "expo-notifications",
+        {
+          "defaultChannel": "ride-updates",
+          "enableBackgroundRemoteNotifications": true
+        }
       ]
     ]
   }

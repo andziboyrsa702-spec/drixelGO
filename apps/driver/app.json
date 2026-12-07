@@ -42,6 +42,19 @@
         {
           "locationWhenInUsePermission": "Allow DrixGO Driver to broadcast your live taxi position to passengers on your route."
         }
+      ],
+      [
+        "expo-notifications",
+        {
+          "defaultChannel": "ride-requests",
+          "enableBackgroundRemoteNotifications": true
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow DrixGO Driver to upload real photos of your registered vehicle."
+        }
       ]
     ]
   }

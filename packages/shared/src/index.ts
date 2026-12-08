@@ -4,6 +4,7 @@ export * from './firebase.ts';
 export * from './supabase.ts';
 export * from './supabaseAuth.ts';
 export * from './supabaseStorage.ts';
+export * from './supabaseNotifications.ts';
 export * from './seedData.ts';
 export * from './services.ts';
 export * from './mapServices.ts';

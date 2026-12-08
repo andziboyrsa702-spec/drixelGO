@@ -1,4 +1,5 @@
 name: Sync migration branch npm lockfiles
+# Re-run validation after Supabase shared client typing fix.
 
 on:
   push:

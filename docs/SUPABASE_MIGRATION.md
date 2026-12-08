@@ -34,9 +34,10 @@ The current app contexts and shared services still use Firebase Auth and Firesto
 
 ## Database foundation
 
-The initial migration is:
+The database migrations are:
 
-`supabase/migrations/20261208000000_initial_drixgo_schema.sql`
+- `supabase/migrations/20261208000000_initial_drixgo_schema.sql` — core tables, RLS, Realtime, and public photo policies.
+- `supabase/migrations/20261208010000_firebase_uid_crosswalk.sql` — server-only mapping from legacy Firebase UIDs to Supabase Auth UUIDs.
 
 It creates the core PostgreSQL tables for profiles, ranks, routes, vehicles, bookings, driver documents, notifications, push tokens, incidents, audit logs, platform configuration, and payments. It enables RLS, applies initial access policies, and adds the operational tables to Supabase Realtime.
 
@@ -79,14 +80,17 @@ Private KYC documents must use a separate private bucket and per-user/administra
 - Add automated RLS and concurrency tests.
 
 ### Phase 3 — application clients
-- Add a shared Supabase client with persistent Expo Auth sessions.
-- Add web client configuration for Control.
+- [x] Add a shared Supabase client with persistent Expo Auth sessions.
+- [x] Add web client configuration for Control.
+- [ ] Replace Firebase Auth and Firestore listeners in all three app contexts only after the account and server-operation migration paths are ready.
 - Replace shared Firestore services behind stable domain-level service functions.
 - Migrate Passenger, Driver, and Control contexts to Supabase Auth and Realtime.
 - Replace Firebase photo proxy uploads with direct authenticated Supabase Storage uploads.
 
 ### Phase 4 — data and account migration
 - Export and reconcile Firestore records before import.
+- Populate `firebase_uid_map` from trusted migration tooling; do not expose this crosswalk to client apps.
+- The existing app's Firebase UIDs are not guaranteed to be UUIDs, while Supabase Auth IDs are UUIDs. The crosswalk is required wherever legacy records refer to a Firebase UID.
 - Import users using a supported Firebase-to-Supabase Auth migration process. Password-hash migration requires the exact Firebase hash configuration; otherwise users will need a secure password-reset/sign-in transition.
 - Preserve stable user IDs where the import process supports it, and map old Firebase UIDs to Supabase Auth UUIDs where it does not.
 - Import profiles, routes, ranks, vehicles, bookings, documents metadata, notifications, and payment history in dependency order.

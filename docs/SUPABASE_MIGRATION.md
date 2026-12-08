@@ -127,3 +127,7 @@ The migration is not complete until:
 ### Driver live GPS (database function)
 
 Apply `supabase/migrations/20261208030000_driver_location_rpc.sql`. It adds `update_driver_vehicle_location`, a security-definer RPC that accepts GPS updates only from the authenticated Supabase user who owns an approved, online vehicle. The client helper is `updateSupabaseDriverLocation` in `packages/shared/src/supabaseVehicles.ts`. Do not connect the background task until the driver app has migrated to Supabase Auth and its background task can safely restore the Supabase session; the current background task still uses Firebase Auth/Firestore.
+
+### Atomic seat-request creation
+
+Apply `supabase/migrations/20261208040000_atomic_booking_request.sql`. The `create_taxi_seat_request` RPC locks the selected vehicle row, validates availability and payment-method settings, calculates the fare and commission, reserves seats, stores only a salted hash of the boarding PIN, and returns the PIN once to the requesting passenger. The client wrapper is `createSupabaseSeatRequest` in `packages/shared/src/supabaseBookings.ts`. This is a backend foundation only; the passenger context and booking UI remain on Firebase until Supabase Auth IDs and all booking state transitions are migrated together.

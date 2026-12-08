@@ -4,8 +4,8 @@ function encode(value: string) {
   return encodeURIComponent(value.trim()).replace(/%20/g, '+');
 }
 async function md5(value: string): Promise<string> {
-  const digest = await crypto.subtle.digest('MD5', new TextEncoder().encode(value));
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const { default: CryptoJS } = await import('npm:crypto-js@4.2.0');
+  return CryptoJS.MD5(value).toString(CryptoJS.enc.Hex);
 }
 async function signature(fields: Record<string,string>, passphrase: string) {
   const pairs = Object.entries(fields).filter(([k,v]) => k !== 'signature' && v !== '')

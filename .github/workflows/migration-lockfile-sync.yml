@@ -1,5 +1,5 @@
 name: Sync migration branch npm lockfiles
-# Re-run validation after Supabase shared client typing fix.
+# Re-run validation after PayFast Deno-compatible MD5 import fix.
 
 on:
   push:

@@ -40,7 +40,7 @@ async function selectRows<T>(table: string, configure?: (query: any) => any): Pr
   if (configure) query = configure(query);
   const { data, error } = await query;
   if (error) throw error;
-  return rows<T>(data as Row[] | null);
+  return rows<T>(data as Row[] | null, table);
 }
 
 export async function getSupabaseProfile(userId: string): Promise<UserProfile | null> {

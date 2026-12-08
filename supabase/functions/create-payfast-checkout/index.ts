@@ -1,4 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.0';
+import CryptoJS from 'https://esm.sh/crypto-js@4.2.0';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -11,7 +12,6 @@ function encode(value: string) {
 }
 
 async function md5(value: string): Promise<string> {
-  const { default: CryptoJS } = await import('npm:crypto-js@4.2.0');
   return CryptoJS.MD5(value).toString(CryptoJS.enc.Hex);
 }
 

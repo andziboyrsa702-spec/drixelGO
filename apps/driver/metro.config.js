@@ -6,15 +6,7 @@ const monorepoRoot = path.resolve(projectRoot, '../..');
 
 const config = getDefaultConfig(projectRoot);
 
-config.projectRoot = projectRoot;
-config.server = {
-  ...config.server,
-  unstable_serverRoot: projectRoot,
-};
-config.watchFolders = [
-  path.resolve(monorepoRoot, 'packages/shared'),
-  path.resolve(monorepoRoot, 'node_modules'),
-];
+config.watchFolders = [...new Set([...(config.watchFolders || []), monorepoRoot])];
 config.resolver.nodeModulesPaths = [
   path.resolve(projectRoot, 'node_modules'),
   path.resolve(monorepoRoot, 'node_modules'),

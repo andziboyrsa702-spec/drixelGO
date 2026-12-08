@@ -11,12 +11,7 @@ function readEnv(key: string): string | undefined {
   } catch {
     // ignore in strict browser environments
   }
-  try {
-    const metaEnv = (import.meta as unknown as { env?: Record<string, string | undefined> })?.env;
-    if (metaEnv?.[key]) return metaEnv[key];
-  } catch {
-    // ignore in non-ESM environments
-  }
+  
   return undefined;
 }
 

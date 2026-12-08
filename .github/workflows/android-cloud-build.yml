@@ -1,4 +1,4 @@
-name: DrixGO Android cloud APKs
+name: DrixGO Android cloud builds
 
 on:
   push:
@@ -11,13 +11,22 @@ on:
       - "package-lock.json"
       - ".github/workflows/android-cloud-build.yml"
   workflow_dispatch:
+    inputs:
+      profile:
+        description: "EAS build profile (preview APK or production AAB)"
+        required: true
+        default: "production"
+        type: choice
+        options:
+          - preview
+          - production
 
 permissions:
   contents: write
 
 jobs:
   build-android:
-    name: Build updated Passenger and Driver APKs
+    name: Build updated Passenger and Driver Android apps
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -40,9 +49,12 @@ jobs:
       - name: Install Expo Application Services CLI
         run: npm install --global eas-cli
 
-      - name: Link Expo projects and submit both APK builds
+      - name: Submit Passenger and Driver Android builds
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          EXPO_PUBLIC_SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL || 'https://mqjaadtyxslvwyqkoqrs.supabase.co' }}
+          EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+          BUILD_PROFILE: ${{ inputs.profile || 'preview' }}
         run: |
           set -euo pipefail
           if [ -z "${EXPO_TOKEN:-}" ]; then
@@ -50,25 +62,9 @@ jobs:
             exit 1
           fi
 
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
           for app in passenger driver; do
-            echo "Preparing updated DrixGO ${app} app..."
+            echo "Submitting DrixGO ${app} Android build (profile: ${BUILD_PROFILE})..."
             cd "apps/${app}"
-
-            PROJECT_ID=$(node -e "const c=require('./app.json').expo; process.stdout.write(c.extra?.eas?.projectId || '')")
-            if [ -z "$PROJECT_ID" ]; then
-              eas init --force --non-interactive
-              cd ../..
-              git add "apps/${app}/app.json"
-              if ! git diff --cached --quiet; then
-                git commit -m "Link DrixGO ${app} app to Expo"
-                git push origin "$GITHUB_REF_NAME"
-              fi
-              cd "apps/${app}"
-            fi
-
-            eas build --platform android --profile preview --non-interactive --no-wait
+            eas build --platform android --profile "${BUILD_PROFILE}" --non-interactive --no-wait
             cd ../..
           done

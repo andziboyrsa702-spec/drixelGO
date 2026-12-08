@@ -20,6 +20,7 @@
     "lint:control": "npm --workspace=@drixgo/control run lint",
     "lint:passenger": "npm --workspace=@drixgo/passenger run lint",
     "lint:driver": "npm --workspace=@drixgo/driver run lint",
-    "lint": "npm run lint:shared && npm run lint:control && npm run lint:passenger && npm run lint:driver"
+    "lint": "npm run lint:shared && npm run lint:control && npm run lint:passenger && npm run lint:driver",
+    "test": "node --test tests/*.test.mjs"
   }
 }

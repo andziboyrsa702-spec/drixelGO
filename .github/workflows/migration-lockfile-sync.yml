@@ -1,5 +1,4 @@
 name: Sync migration branch npm lockfiles
-# Re-run validation after PayFast Deno-compatible MD5 import fix.
 
 on:
   push:
@@ -9,7 +8,6 @@ on:
       - "package.json"
       - "apps/**/package.json"
       - "packages/**/package.json"
-      - "functions/package.json"
       - ".github/workflows/migration-lockfile-sync.yml"
 
 permissions:
@@ -33,13 +31,11 @@ jobs:
         with:
           node-version: 20
       - name: Resolve and lock workspace dependencies
-        run: |
-          npm install --package-lock-only --ignore-scripts
-          npm --prefix functions install --package-lock-only --ignore-scripts
+        run: npm install --package-lock-only --ignore-scripts
       - name: Install synchronized dependencies
         run: npm ci
-      - name: Validate Cloud Functions
-        run: npm --prefix functions ci && npm --prefix functions run build
+      - name: Run automated tests
+        run: npm test
       - name: Type-check shared and all apps
         run: npm run lint
       - name: Build Control
@@ -50,15 +46,15 @@ jobs:
           deno-version: v2.x
       - name: Type-check Supabase Edge Functions
         run: deno check supabase/functions/*/index.ts
-      - name: Commit generated lockfiles
+      - name: Commit generated lockfile
         run: |
-          git add package-lock.json functions/package-lock.json
+          git add package-lock.json
           if git diff --cached --quiet; then
-            echo "Lockfiles already synchronized."
+            echo "Lockfile already synchronized."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "chore: synchronize migration branch lockfiles"
+          git commit -m "chore: synchronize migration branch lockfile"
           git pull --rebase origin ${{ github.ref_name }}
           git push origin HEAD:${{ github.ref_name }}

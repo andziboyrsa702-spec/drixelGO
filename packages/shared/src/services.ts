@@ -12,8 +12,7 @@ import {
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
-import { deleteObject, getDownloadURL, ref as storageRef, uploadBytes } from 'firebase/storage';
-import { db, getActiveAuth, handleFirestoreError, OperationType, storage } from './firebase.ts';
+import { db, getActiveAuth, handleFirestoreError, OperationType } from './firebase.ts';
 import {
   BoardingMethod,
   DriverDocument,
@@ -38,6 +37,34 @@ function sanitizeId(prefix: string): string {
 
 function clampStr(value: string, maxLen: number): string {
   return value.trim().slice(0, maxLen);
+}
+
+
+async function uploadDrixgoPhoto(localUri: string, params: { kind: 'avatar' | 'vehicle'; taxiId?: string; photoKind?: string }, maxBytes: number): Promise<string> {
+  const user = getActiveAuth().currentUser;
+  if (!user) throw new Error('Sign in before uploading a photo.');
+  const localResponse = await fetch(localUri);
+  if (!localResponse.ok) throw new Error('Could not read the selected photo.');
+  const blob = await localResponse.blob();
+  const contentType = blob.type || 'image/jpeg';
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(contentType)) {
+    throw new Error('Photos must be JPG, PNG, or WebP.');
+  }
+  if (blob.size <= 0 || blob.size > maxBytes) throw new Error('The selected photo exceeds the upload size limit.');
+  const token = await user.getIdToken();
+  const query = new URLSearchParams({ kind: params.kind });
+  if (params.taxiId) query.set('taxiId', params.taxiId);
+  if (params.photoKind) query.set('photoKind', params.photoKind);
+  const uploadResponse = await fetch('https://us-central1-gen-lang-client-0730244793.cloudfunctions.net/uploadDrixgoPhoto?' + query.toString(), {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': contentType },
+    body: blob,
+  });
+  const payload = await uploadResponse.json().catch(() => ({})) as { photoUrl?: string; error?: string };
+  if (!uploadResponse.ok || !payload.photoUrl) {
+    throw new Error(payload.error || 'Photo upload failed. Please try again.');
+  }
+  return payload.photoUrl;
 }
 
 function generateBoardingPin(): string {
@@ -101,21 +128,12 @@ export async function updateUserPhoneAndName(
   }
 }
 
-/** Upload a private account avatar and publish only its authenticated download URL. */
+/** Upload an account avatar through the Firebase-authenticated Supabase proxy. */
 export async function uploadUserAvatar(uid: string, localUri: string): Promise<string> {
   const user = getActiveAuth().currentUser;
   if (!user || user.uid !== uid) throw new Error('Sign in as the account owner before uploading a profile photo.');
   if (!localUri.trim()) throw new Error('Choose a profile photo first.');
-  const response = await fetch(localUri);
-  if (!response.ok) throw new Error('Could not read the selected profile photo.');
-  const blob = await response.blob();
-  const contentType = blob.type || 'image/jpeg';
-  if (!['image/jpeg', 'image/png', 'image/webp'].includes(contentType)) throw new Error('Profile photos must be JPG, PNG, or WebP.');
-  if (blob.size <= 0 || blob.size > 5 * 1024 * 1024) throw new Error('Profile photos must be smaller than 5 MB.');
-  const extension = contentType === 'image/png' ? 'png' : contentType === 'image/webp' ? 'webp' : 'jpg';
-  const objectRef = storageRef(storage, `userPhotos/${uid}/avatar-${Date.now()}.${extension}`);
-  await uploadBytes(objectRef, blob, { contentType });
-  const photoUrl = await getDownloadURL(objectRef);
+  const photoUrl = await uploadDrixgoPhoto(localUri, { kind: 'avatar' }, 5 * 1024 * 1024);
   try {
     const userRef = doc(db, 'users', uid);
     const profileSnap = await getDoc(userRef);
@@ -128,7 +146,6 @@ export async function uploadUserAvatar(uid: string, localUri: string): Promise<s
     }
     return photoUrl;
   } catch (error) {
-    await deleteObject(objectRef).catch(() => undefined);
     handleFirestoreError(error, OperationType.UPDATE, `users/${uid}`);
   }
 }
@@ -182,10 +199,7 @@ export async function createNotification(params: {
   }
 }
 
-/**
- * Upload an actual vehicle image and attach it to the driver's taxi record.
- * Storage rules enforce UID ownership, MIME type and file size.
- */
+/** Upload a driver's vehicle image to Supabase and attach its public URL to Firestore. */
 export async function uploadVehiclePhotoAndAttach(params: {
   driverUid: string;
   taxiId: string;
@@ -201,26 +215,13 @@ export async function uploadVehiclePhotoAndAttach(params: {
     throw new Error('This vehicle is not registered to the signed-in driver.');
   }
   const photoKind = params.photoKind || 'front';
-  const taxiData = taxiSnap.data() as TaxiVehicle;
-  const previousPhotoUrl = photoKind === 'front' ? (taxiData.vehiclePhotoUrl || '') : ((taxiData.vehiclePhotos as any)?.[photoKind] || '');
-  const response = await fetch(params.localUri);
-  if (!response.ok) throw new Error('Could not read the selected vehicle photo.');
-  const blob = await response.blob();
-  const contentType = blob.type || 'image/jpeg';
-  if (!['image/jpeg', 'image/png', 'image/webp'].includes(contentType)) throw new Error('Vehicle photos must be JPG, PNG, or WebP images.');
-  if (blob.size <= 0 || blob.size > 8 * 1024 * 1024) throw new Error('Vehicle photo must be smaller than 8 MB.');
-  const extension = contentType === 'image/png' ? 'png' : contentType === 'image/webp' ? 'webp' : 'jpg';
-  const objectRef = storageRef(storage, `vehiclePhotos/${params.driverUid}/${params.taxiId}/${photoKind}-${Date.now()}.${extension}`);
-  await uploadBytes(objectRef, blob, { contentType });
-  const photoUrl = await getDownloadURL(objectRef);
+  const photoUrl = await uploadDrixgoPhoto(params.localUri, { kind: 'vehicle', taxiId: params.taxiId, photoKind }, 8 * 1024 * 1024);
   try {
-    await updateDoc(taxiRef, photoKind === 'front' ? { vehiclePhotoUrl: photoUrl, [`vehiclePhotos.${photoKind}`]: photoUrl, updatedAt: serverTimestamp() } : { [`vehiclePhotos.${photoKind}`]: photoUrl, updatedAt: serverTimestamp() });
-    if (previousPhotoUrl && previousPhotoUrl !== photoUrl) {
-      await deleteObject(storageRef(storage, previousPhotoUrl)).catch(() => undefined);
-    }
+    await updateDoc(taxiRef, photoKind === 'front'
+      ? { vehiclePhotoUrl: photoUrl, [`vehiclePhotos.${photoKind}`]: photoUrl, updatedAt: serverTimestamp() }
+      : { [`vehiclePhotos.${photoKind}`]: photoUrl, updatedAt: serverTimestamp() });
     return photoUrl;
   } catch (error) {
-    await deleteObject(objectRef).catch(() => undefined);
     handleFirestoreError(error, OperationType.UPDATE, `taxis/${params.taxiId}`);
   }
 }

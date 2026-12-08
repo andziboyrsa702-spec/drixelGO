@@ -1,5 +1,6 @@
-import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from './firebase.ts';
+import { getSupabasePlatformConfig } from './supabaseData.ts';
+import { adminSavePlatformConfig } from './services.ts';
+import { DEFAULT_PLATFORM_CONFIG } from './types.ts';
 
 export const ASSET_LOGO_MARK = '/assets/images/drixgo_logo_mark_1796428058022.jpg';
 
@@ -7,44 +8,17 @@ export const ASSET_LOGO_MARK = '/assets/images/drixgo_logo_mark_1796428058022.jp
 export const DEFAULT_MAP_CENTER = { lat: -28.4793, lng: 24.6727 };
 
 /**
- * Ensures default platform configuration exists in Firestore without injecting
+ * Ensures default platform configuration exists in Supabase without injecting
  * fake hardcoded cities, ranks, routes, or dummy vehicles.
  */
-export async function initializePlatformDefaults(adminUid: string, adminEmail: string): Promise<number> {
-  try {
-    const configRef = doc(db, 'platformConfig', 'default');
-    const existingCfg = await getDoc(configRef);
-    const now = serverTimestamp();
-
-    if (!existingCfg.exists()) {
-      await setDoc(configRef, {
-        id: 'default',
-        commissionPercent: 10,
-        cancellationFeeAfterArrivalZar: 5,
-        requestExpirySeconds: 90,
-        cashEnabled: true,
-        cardEnabled: true,
-        digitalWalletEnabled: true,
-        emergencyHotline: '0800-374-946',
-        updatedAt: now,
-      });
-
-      const logId = `log_init_${Date.now()}`;
-      await setDoc(doc(db, 'auditLogs', logId), {
-        id: logId,
-        actorUid: adminUid,
-        actorEmail: adminEmail.slice(0, 120),
-        action: 'INIT_PLATFORM_CONFIG',
-        targetType: 'platformConfig',
-        targetId: 'default',
-        summary: 'Initialized default platform configuration.',
-        createdAt: serverTimestamp(),
-      });
-      return 1;
-    }
-
-    return 0;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, 'platformConfig/default');
+export async function initializePlatformDefaults(
+  _adminUid?: string,
+  _adminEmail?: string
+): Promise<number> {
+  const existing = await getSupabasePlatformConfig();
+  if (!existing) {
+    await adminSavePlatformConfig(DEFAULT_PLATFORM_CONFIG);
+    return 1;
   }
+  return 0;
 }

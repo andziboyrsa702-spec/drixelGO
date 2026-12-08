@@ -3,8 +3,8 @@ import { supabase, isSupabaseConfigured } from './supabase.ts';
 export type DrixgoPushPlatform = 'ios' | 'android' | 'web' | 'unknown';
 
 /**
- * Store an Expo push token against the authenticated Supabase account.
- * The push_tokens RLS policy restricts all writes to auth.uid().
+ * Register or reassign an Expo push token for the currently authenticated user.
+ * Uses the SECURITY DEFINER RPC so shared-device handoffs safely reassign the token.
  */
 export async function registerSupabasePushToken(
   expoPushToken: string,
@@ -12,59 +12,58 @@ export async function registerSupabasePushToken(
   deviceId?: string
 ): Promise<void> {
   if (!isSupabaseConfigured()) throw new Error('Supabase is not configured.');
-  const token = expoPushToken.trim();
-  if (!token.startsWith('ExpoPushToken[') && !token.startsWith('ExponentPushToken[')) {
-    throw new Error('The Expo push token is invalid.');
-  }
   const { data: { user }, error: authError } = await supabase.auth.getUser();
   if (authError || !user) throw new Error('Sign in before registering push notifications.');
+  const token = expoPushToken.trim();
+  if (!token) throw new Error('Expo push token is required.');
 
-  const { error } = await supabase.from('push_tokens').upsert({
-    user_id: user.id,
-    expo_push_token: token,
-    platform,
-    device_id: deviceId || null,
-    updated_at: new Date().toISOString(),
-  }, { onConflict: 'expo_push_token' });
+  const { error } = await supabase.rpc('register_push_token', {
+    p_expo_push_token: token,
+    p_platform: platform,
+    p_device_id: deviceId ?? null,
+  });
   if (error) throw error;
 }
 
 export async function unregisterSupabasePushToken(expoPushToken: string): Promise<void> {
-  if (!isSupabaseConfigured()) throw new Error('Supabase is not configured.');
-  const { data: { user }, error: authError } = await supabase.auth.getUser();
-  if (authError || !user) throw new Error('Sign in before unregistering push notifications.');
-
-  const { error } = await supabase
-    .from('push_tokens')
-    .delete()
-    .eq('user_id', user.id)
-    .eq('expo_push_token', expoPushToken.trim());
+  if (!isSupabaseConfigured()) return;
+  const token = expoPushToken.trim();
+  if (!token) return;
+  const { error } = await supabase.rpc('unregister_push_token', {
+    p_expo_push_token: token,
+  });
   if (error) throw error;
 }
 
-/**
- * Subscribe to the signed-in user's notification inserts/updates.
- * The callback receives the raw Supabase row; map snake_case fields at the UI boundary.
- */
 export async function subscribeToSupabaseNotifications(
-  onChange: (payload: { eventType: string; new: Record<string, unknown>; old: Record<string, unknown> }) => void
-) {
-  if (!isSupabaseConfigured()) throw new Error('Supabase is not configured.');
-  const { data: { user }, error } = await supabase.auth.getUser();
-  if (error || !user) throw new Error('Sign in before subscribing to notifications.');
+  onChange: (payload: {
+    eventType: string;
+    new: Record<string, unknown>;
+    old: Record<string, unknown>;
+  }) => void
+): Promise<() => void> {
+  if (!isSupabaseConfigured()) return () => {};
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return () => {};
 
   const channel = supabase
-    .channel('drixgo-notifications-' + user.id)
-    .on('postgres_changes', {
-      event: '*',
-      schema: 'public',
-      table: 'notifications',
-      filter: 'recipient_uid=eq.' + user.id,
-    }, (payload) => onChange({
-      eventType: payload.eventType,
-      new: (payload.new || {}) as Record<string, unknown>,
-      old: (payload.old || {}) as Record<string, unknown>,
-    }))
+    .channel(`drixgo-notifications-${user.id}-${Math.random().toString(36).slice(2)}`)
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'notifications',
+        filter: `recipient_uid=eq.${user.id}`,
+      },
+      (payload) => {
+        onChange({
+          eventType: payload.eventType,
+          new: (payload.new ?? {}) as Record<string, unknown>,
+          old: (payload.old ?? {}) as Record<string, unknown>,
+        });
+      }
+    )
     .subscribe();
 
   return () => {

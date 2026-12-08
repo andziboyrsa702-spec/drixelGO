@@ -212,7 +212,7 @@ export function buildUberMapHtml(initialCenter: { lat: number; lng: number }): s
       }).addTo(layerGroup);
     }
 
-    // Live taxis on real streets. Keep marker instances between Firestore updates
+    // Live taxis on real streets. Keep marker instances between Supabase updates
     // so position changes glide instead of the cars disappearing and reappearing.
     (state.taxis || []).forEach(function(t) {
       const sel = t.selected ? ' selected' : '';

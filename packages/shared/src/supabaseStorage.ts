@@ -7,8 +7,8 @@ const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 /**
  * Uploads to the public photo bucket using the signed-in Supabase user's JWT.
- * RLS policies enforce that the first storage path segment is auth.uid().
- * KYC/identity documents must use a separate private bucket and are not accepted here.
+ * RLS policies enforce ownership of avatars/{auth.uid()} and vehicles/{vehicleId}.
+ * Sensitive KYC documents must use uploadSupabaseKycDocument instead.
  */
 export async function uploadSupabasePhoto(
   localUri: string,
@@ -16,7 +16,7 @@ export async function uploadSupabasePhoto(
 ): Promise<string> {
   if (!isSupabaseConfigured()) throw new Error('Supabase is not configured.');
   const { data: { user }, error: authError } = await supabase.auth.getUser();
-  if (authError || !user) throw new Error('Sign in with a Supabase account before uploading a photo.');
+  if (authError || !user) throw new Error('Sign in with your DrixGO account before uploading a photo.');
   if (!localUri.trim()) throw new Error('Choose a photo first.');
   if (params.kind === 'vehicle' && !params.vehicleId) throw new Error('A vehicle ID is required.');
 
@@ -25,15 +25,18 @@ export async function uploadSupabasePhoto(
   const blob = await response.blob();
   const contentType = blob.type || 'image/jpeg';
   if (!ALLOWED_IMAGE_TYPES.has(contentType)) throw new Error('Photos must be JPG, PNG, or WebP.');
-  if (blob.size <= 0 || blob.size > MAX_IMAGE_BYTES) throw new Error('The selected photo exceeds the 8 MB upload limit.');
+  if (blob.size <= 0 || blob.size > MAX_IMAGE_BYTES) {
+    throw new Error('The selected photo exceeds the 8 MB upload limit.');
+  }
 
   const extension = contentType === 'image/png' ? 'png' : contentType === 'image/webp' ? 'webp' : 'jpg';
   const folder = params.kind === 'avatar' ? 'avatars' : 'vehicles';
-  const segments = params.kind === 'avatar'
-    ? [folder, user.id]
-    : [folder, params.vehicleId as string];
+  const segments =
+    params.kind === 'avatar'
+      ? [folder, user.id]
+      : [folder, params.vehicleId as string];
   const suffix = params.photoKind || 'profile';
-  const objectPath = [...segments, suffix + '.' + extension].join('/');
+  const objectPath = [...segments, `${suffix}.${extension}`].join('/');
   const bytes = new Uint8Array(await blob.arrayBuffer());
   const { error } = await supabase.storage.from('drixgo-photos').upload(objectPath, bytes, {
     contentType,
@@ -41,7 +44,8 @@ export async function uploadSupabasePhoto(
     cacheControl: '3600',
   });
   if (error) throw error;
-  return supabase.storage.from('drixgo-photos').getPublicUrl(objectPath).data.publicUrl;
+  const publicUrl = supabase.storage.from('drixgo-photos').getPublicUrl(objectPath).data.publicUrl;
+  return `${publicUrl}?v=${Date.now()}`;
 }
 
 const MAX_KYC_BYTES = 10 * 1024 * 1024;
@@ -54,8 +58,7 @@ const ALLOWED_KYC_TYPES = new Set([
 
 /**
  * Upload a driver KYC file to the private bucket.
- * Returns the private object path, not a public URL. Download access must use
- * an authenticated Supabase session and the bucket's RLS policies.
+ * Returns the private object path (never a public URL).
  */
 export async function uploadSupabaseKycDocument(
   localUri: string,
@@ -63,38 +66,79 @@ export async function uploadSupabaseKycDocument(
 ): Promise<string> {
   if (!isSupabaseConfigured()) throw new Error('Supabase is not configured.');
   const { data: { user }, error: authError } = await supabase.auth.getUser();
-  if (authError || !user) throw new Error('Sign in with a Supabase account before uploading KYC documents.');
+  if (authError || !user) throw new Error('Sign in with your DrixGO account before uploading KYC documents.');
   if (!localUri.trim()) throw new Error('Choose a document first.');
   if (!params.vehicleId.trim() || !params.documentId.trim()) {
-    throw new Error('A vehicle ID and document ID are required.');
+    throw new Error('Vehicle and document identifiers are required.');
   }
 
   const response = await fetch(localUri);
   if (!response.ok) throw new Error('Could not read the selected document.');
   const blob = await response.blob();
-  const contentType = blob.type || 'application/pdf';
+  const contentType = blob.type || 'image/jpeg';
   if (!ALLOWED_KYC_TYPES.has(contentType)) {
-    throw new Error('KYC documents must be PDF, JPG, PNG, or WebP.');
+    throw new Error('KYC documents must be JPG, PNG, WebP, or PDF.');
   }
   if (blob.size <= 0 || blob.size > MAX_KYC_BYTES) {
-    throw new Error('The selected document exceeds the 10 MB upload limit.');
+    throw new Error('KYC document exceeds the 10 MB upload limit.');
   }
 
-  const extension = contentType === 'application/pdf'
-    ? 'pdf'
-    : contentType === 'image/png'
+  const ext =
+    contentType === 'application/pdf'
+      ? 'pdf'
+      : contentType === 'image/png'
       ? 'png'
       : contentType === 'image/webp'
-        ? 'webp'
-        : 'jpg';
-  const safeDocumentId = params.documentId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
-  const objectPath = user.id + '/' + params.vehicleId + '/' + safeDocumentId + '.' + extension;
+      ? 'webp'
+      : 'jpg';
+  const safeBase = (params.fileName || params.documentId)
+    .replace(/[^A-Za-z0-9._-]/g, '_')
+    .replace(/\.[^.]+$/, '')
+    .slice(0, 64);
+  const objectPath = `${user.id}/${params.vehicleId}/${safeBase}_${Date.now()}.${ext}`;
   const bytes = new Uint8Array(await blob.arrayBuffer());
+
   const { error } = await supabase.storage.from('drixgo-kyc-private').upload(objectPath, bytes, {
     contentType,
-    upsert: false,
-    cacheControl: '0',
+    upsert: true,
   });
   if (error) throw error;
   return objectPath;
+}
+
+/**
+ * Uploads a KYC file to private storage and attaches its private path to driver_documents.
+ */
+export async function uploadAndAttachSupabaseKycDocument(
+  localUri: string,
+  params: { vehicleId: string; documentId: string; fileName?: string }
+): Promise<string> {
+  const storagePath = await uploadSupabaseKycDocument(localUri, params);
+  const { error } = await supabase.rpc('attach_driver_kyc_document', {
+    p_document_id: params.documentId,
+    p_storage_path: storagePath,
+  });
+  if (error) throw error;
+  return storagePath;
+}
+
+/**
+ * Creates a short-lived signed URL for an authorized driver or administrator
+ * to inspect a private KYC document stored in drixgo-kyc-private.
+ */
+export async function createSupabaseKycSignedUrl(
+  storagePath: string,
+  expiresInSeconds = 300
+): Promise<string> {
+  if (!isSupabaseConfigured()) throw new Error('Supabase is not configured.');
+  const cleanPath = storagePath.trim();
+  if (!cleanPath) throw new Error('KYC document path is required.');
+  const clampedExpiry = Math.max(30, Math.min(3600, Math.round(expiresInSeconds)));
+  const { data, error } = await supabase.storage
+    .from('drixgo-kyc-private')
+    .createSignedUrl(cleanPath, clampedExpiry);
+  if (error || !data?.signedUrl) {
+    throw error ?? new Error('Could not generate signed URL for private KYC document.');
+  }
+  return data.signedUrl;
 }

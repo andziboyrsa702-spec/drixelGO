@@ -1,4 +1,17 @@
-import type { Timestamp } from 'firebase/firestore';
+export type DrixTimestamp =
+  | string
+  | Date
+  | { toDate: () => Date; toMillis?: () => number }
+  | null
+  | undefined;
+
+export interface DrixAuthUser {
+  uid: string;
+  email: string | null;
+  displayName: string | null;
+  phone: string | null;
+  emailVerified: boolean;
+}
 
 export type UserRole = 'passenger' | 'driver' | 'operator' | 'admin';
 export type AccountStatus = 'active' | 'suspended';
@@ -37,8 +50,8 @@ export interface UserProfile {
   rating: number;
   totalTrips: number;
   avatarUrl: string;
-  createdAt?: Timestamp | null;
-  updatedAt?: Timestamp | null;
+  createdAt?: DrixTimestamp;
+  updatedAt?: DrixTimestamp;
 }
 
 export interface TaxiRoute {
@@ -57,8 +70,8 @@ export interface TaxiRoute {
   estimatedDurationMin: number;
   distanceKm: number;
   active: boolean;
-  createdAt?: Timestamp | null;
-  updatedAt?: Timestamp | null;
+  createdAt?: DrixTimestamp;
+  updatedAt?: DrixTimestamp;
 }
 
 export interface TaxiRank {
@@ -70,8 +83,8 @@ export interface TaxiRank {
   lng: number;
   baysCount: number;
   active: boolean;
-  createdAt?: Timestamp | null;
-  updatedAt?: Timestamp | null;
+  createdAt?: DrixTimestamp;
+  updatedAt?: DrixTimestamp;
 }
 
 export interface TaxiVehicle {
@@ -83,7 +96,7 @@ export interface TaxiVehicle {
   registrationPlate: string;
   vehicleModel: string;
   vehiclePhotoUrl?: string;
-  vehiclePhotos?: Partial<Record<'front'|'back'|'interior'|'plate',string>>;
+  vehiclePhotos?: Partial<Record<'front' | 'back' | 'interior' | 'plate', string>>;
   operatorUid?: string;
   operatorName?: string;
   vehicleYear: number;
@@ -103,8 +116,8 @@ export interface TaxiVehicle {
   lng: number;
   heading: number;
   currentRankId: string;
-  createdAt?: Timestamp | null;
-  updatedAt?: Timestamp | null;
+  createdAt?: DrixTimestamp;
+  updatedAt?: DrixTimestamp;
 }
 
 export interface DriverDocument {
@@ -119,11 +132,12 @@ export interface DriverDocument {
   associationName: string;
   licenceExpiry: string;
   /** Server-enforced expiry instant for the submitted licence (end of the South African expiry day). */
-  licenceExpiryAt?: Timestamp | null;
+  licenceExpiryAt?: DrixTimestamp;
+  privateDocumentPaths?: string[];
   reviewStatus: 'pending' | 'verified' | 'rejected';
   reviewNotes: string;
-  createdAt?: Timestamp | null;
-  updatedAt?: Timestamp | null;
+  createdAt?: DrixTimestamp;
+  updatedAt?: DrixTimestamp;
 }
 
 export interface SeatBooking {
@@ -156,8 +170,20 @@ export interface SeatBooking {
   cancelReason: string;
   passengerRating: number;
   driverRating: number;
-  createdAt?: Timestamp | null;
-  updatedAt?: Timestamp | null;
+  createdAt?: DrixTimestamp;
+  updatedAt?: DrixTimestamp;
+}
+
+export interface PaymentRecord {
+  id: string;
+  provider: string;
+  bookingId: string;
+  passengerUid: string;
+  amountZar: number;
+  status: 'initiated' | 'pending' | 'paid' | 'failed' | 'refunded';
+  providerReference: string;
+  createdAt?: DrixTimestamp;
+  updatedAt?: DrixTimestamp;
 }
 
 export interface IncidentReport {
@@ -174,8 +200,8 @@ export interface IncidentReport {
   lng: number;
   status: IncidentStatus;
   adminNotes: string;
-  createdAt?: Timestamp | null;
-  updatedAt?: Timestamp | null;
+  createdAt?: DrixTimestamp;
+  updatedAt?: DrixTimestamp;
 }
 
 export interface AuditLog {
@@ -186,7 +212,7 @@ export interface AuditLog {
   targetType: string;
   targetId: string;
   summary: string;
-  createdAt?: Timestamp | null;
+  createdAt?: DrixTimestamp;
 }
 
 export interface PlatformConfig {
@@ -198,7 +224,7 @@ export interface PlatformConfig {
   cardEnabled: boolean;
   digitalWalletEnabled: boolean;
   emergencyHotline: string;
-  updatedAt?: Timestamp | null;
+  updatedAt?: DrixTimestamp;
 }
 
 export interface UserNotification {
@@ -209,7 +235,7 @@ export interface UserNotification {
   type: 'booking' | 'boarding' | 'system' | 'safety' | 'payout';
   read: boolean;
   bookingId: string;
-  createdAt?: Timestamp | null;
+  createdAt?: DrixTimestamp;
 }
 
 export const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
@@ -224,7 +250,7 @@ export const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
 };
 
 export function computeOccupancyStatus(occupied: number, capacity: number): OccupancyStatus {
-  const safeCap = Math.max(4, Math.min(30, Math.round(capacity)));
+  const safeCap = Math.max(4, Math.min(60, Math.round(capacity)));
   const safeOcc = Math.max(0, Math.min(safeCap, Math.round(occupied)));
   const available = safeCap - safeOcc;
   if (available <= 0) return 'full';
@@ -317,12 +343,36 @@ export function estimateEtaMinutes(distanceKm: number): number {
 }
 
 export function formatZar(amount: number): string {
-  return `R${amount.toFixed(2)}`;
+  return `R${Number(amount || 0).toFixed(2)}`;
 }
 
-export function formatTimestamp(ts?: Timestamp | null): string {
-  if (!ts || typeof ts.toDate !== 'function') return 'Just now';
-  return ts.toDate().toLocaleString('en-ZA', {
+export function timestampToDate(ts?: DrixTimestamp): Date | null {
+  if (!ts) return null;
+  if (ts instanceof Date) return Number.isNaN(ts.getTime()) ? null : ts;
+  if (typeof ts === 'string') {
+    const d = new Date(ts);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  if (typeof ts === 'object' && typeof ts.toDate === 'function') {
+    const d = ts.toDate();
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  return null;
+}
+
+export function timestampToMillis(ts?: DrixTimestamp): number {
+  if (!ts) return 0;
+  if (typeof ts === 'object' && !(ts instanceof Date) && typeof ts.toMillis === 'function') {
+    return ts.toMillis();
+  }
+  const d = timestampToDate(ts);
+  return d ? d.getTime() : 0;
+}
+
+export function formatTimestamp(ts?: DrixTimestamp): string {
+  const date = timestampToDate(ts);
+  if (!date) return 'Just now';
+  return date.toLocaleString('en-ZA', {
     day: '2-digit',
     month: 'short',
     hour: '2-digit',

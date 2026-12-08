@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { defineSecret, defineString } from 'firebase-functions/params';
 import { HttpsError, onCall, onRequest } from 'firebase-functions/v2/https';
 import { initializeApp } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
@@ -365,5 +366,97 @@ export const payfastItn = onRequest(
       });
     });
     response.status(200).send('OK');
+  },
+);
+
+
+const SUPABASE_SERVICE_ROLE_KEY = defineSecret('SUPABASE_SERVICE_ROLE_KEY');
+const SUPABASE_PROJECT_URL = 'https://mqjaadtyxslvwyqkoqrs.supabase.co';
+
+/**
+ * Firebase-authenticated photo upload proxy. The Supabase service key stays
+ * server-side; Firebase UID ownership is checked before a file is accepted.
+ */
+export const uploadDrixgoPhoto = onRequest(
+  { region: 'us-central1', secrets: [SUPABASE_SERVICE_ROLE_KEY], memory: '256MiB', timeoutSeconds: 60 },
+  async (request, response) => {
+    if (request.method !== 'POST') {
+      response.status(405).json({ error: 'Method not allowed' });
+      return;
+    }
+    try {
+      const authorization = String(request.headers.authorization || '');
+      const match = authorization.match(/^Bearer (.+)$/i);
+      if (!match) {
+        response.status(401).json({ error: 'Sign in before uploading a photo.' });
+        return;
+      }
+      const decoded = await getAuth(app).verifyIdToken(match[1]);
+      const uid = decoded.uid;
+      const kind = String(request.query.kind || '');
+      const taxiId = String(request.query.taxiId || '');
+      const photoKind = String(request.query.photoKind || 'front');
+      const contentType = String(request.headers['content-type'] || '').split(';')[0].toLowerCase();
+      const allowedTypes: Record<string, string> = {
+        'image/jpeg': 'jpg',
+        'image/png': 'png',
+        'image/webp': 'webp',
+      };
+      const extension = allowedTypes[contentType];
+      if (!extension) {
+        response.status(415).json({ error: 'Photos must be JPG, PNG, or WebP.' });
+        return;
+      }
+      const maxBytes = kind === 'avatar' ? 5 * 1024 * 1024 : 8 * 1024 * 1024;
+      const body = request.rawBody;
+      if (!body || body.length === 0 || body.length > maxBytes) {
+        response.status(413).json({ error: 'The selected photo is empty or exceeds the upload size limit.' });
+        return;
+      }
+
+      let objectPath = '';
+      if (kind === 'avatar') {
+        objectPath = 'userPhotos/' + uid + '/avatar-' + Date.now() + '.' + extension;
+      } else if (kind === 'vehicle') {
+        if (!/^[A-Za-z0-9_-]{1,128}$/.test(taxiId) || !['front', 'back', 'interior', 'plate'].includes(photoKind)) {
+          response.status(400).json({ error: 'Invalid vehicle photo details.' });
+          return;
+        }
+        const taxiSnap = await db.collection('taxis').doc(taxiId).get();
+        if (!taxiSnap.exists || taxiSnap.data()?.driverUid !== uid) {
+          response.status(403).json({ error: 'This vehicle is not registered to the signed-in driver.' });
+          return;
+        }
+        objectPath = 'vehiclePhotos/' + uid + '/' + taxiId + '/' + photoKind + '-' + Date.now() + '.' + extension;
+      } else {
+        response.status(400).json({ error: 'Unsupported photo type.' });
+        return;
+      }
+
+      const encodedPath = objectPath.split('/').map(encodeURIComponent).join('/');
+      const uploadResponse = await fetch(SUPABASE_PROJECT_URL + '/storage/v1/object/drixgo-photos/' + encodedPath, {
+        method: 'POST',
+        headers: {
+          apikey: SUPABASE_SERVICE_ROLE_KEY.value(),
+          Authorization: 'Bearer ' + SUPABASE_SERVICE_ROLE_KEY.value(),
+          'Content-Type': contentType,
+          'x-upsert': 'false',
+        },
+        body,
+      });
+      if (!uploadResponse.ok) {
+        const details = (await uploadResponse.text()).slice(0, 500);
+        logger.error('Supabase photo upload failed', { uid, status: uploadResponse.status, details });
+        response.status(502).json({ error: 'Photo storage rejected the upload. Please try again.' });
+        return;
+      }
+      const publicUrl = SUPABASE_PROJECT_URL + '/storage/v1/object/public/drixgo-photos/' + encodedPath;
+      response.status(200).json({ photoUrl: publicUrl, path: objectPath });
+    } catch (error) {
+      logger.warn('DrixGO photo upload request failed', {
+        message: error instanceof Error ? error.message : String(error),
+      });
+      response.status(401).json({ error: 'Your sign-in session could not be verified. Please sign in again.' });
+    }
   },
 );

@@ -1,10 +1,10 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.0';
+import CryptoJS from 'https://esm.sh/crypto-js@4.2.0';
 
 function encode(value: string) {
   return encodeURIComponent(value.trim()).replace(/%20/g, '+');
 }
 async function md5(value: string): Promise<string> {
-  const { default: CryptoJS } = await import('npm:crypto-js@4.2.0');
   return CryptoJS.MD5(value).toString(CryptoJS.enc.Hex);
 }
 async function signature(fields: Record<string,string>, passphrase: string) {

@@ -123,3 +123,7 @@ The migration is not complete until:
 - RLS tests prove one user cannot read or modify another user's private records.
 - Both app builds and Control web build pass their checks.
 - Firebase is retired only after the cutover and rollback window are complete.
+
+### Driver live GPS (database function)
+
+Apply `supabase/migrations/20261208030000_driver_location_rpc.sql`. It adds `update_driver_vehicle_location`, a security-definer RPC that accepts GPS updates only from the authenticated Supabase user who owns an approved, online vehicle. The client helper is `updateSupabaseDriverLocation` in `packages/shared/src/supabaseVehicles.ts`. Do not connect the background task until the driver app has migrated to Supabase Auth and its background task can safely restore the Supabase session; the current background task still uses Firebase Auth/Firestore.

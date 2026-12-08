@@ -37,7 +37,7 @@ The current app contexts and shared services still use Firebase Auth and Firesto
 The database migrations are:
 
 - `supabase/migrations/20261208000000_initial_drixgo_schema.sql` — core tables, RLS, Realtime, and public photo policies.
-- `supabase/migrations/20261208010000_firebase_uid_crosswalk.sql` — server-only mapping from legacy Firebase UIDs to Supabase Auth UUIDs.
+- `supabase/migrations/20261208010000_firebase_uid_crosswalk.sql` — server-only mapping from legacy Firebase UIDs to Supabase Auth UUIDs.\n- `supabase/migrations/20261208020000_private_kyc_storage.sql` — private KYC bucket with owner/admin access policies.
 
 It creates the core PostgreSQL tables for profiles, ranks, routes, vehicles, bookings, driver documents, notifications, push tokens, incidents, audit logs, platform configuration, and payments. It enables RLS, applies initial access policies, and adds the operational tables to Supabase Realtime.
 
@@ -64,7 +64,7 @@ Public photos:
 - `vehicles/{vehicle-id}/interior.jpg`
 - `vehicles/{vehicle-id}/plate.jpg`
 
-Private KYC documents must use a separate private bucket and per-user/administrator policies. They must never be uploaded to `drixgo-photos`.
+Private KYC documents use the `drixgo-kyc-private` bucket created by the third migration. Object paths follow `{driver-auth-uuid}/{taxi-id}/{document-id}.{ext}`; drivers can upload/read their own files and administrators can read them. They must never be uploaded to `drixgo-photos`.
 
 ## Migration sequence
 
@@ -84,7 +84,7 @@ Private KYC documents must use a separate private bucket and per-user/administra
 - [x] Add web client configuration for Control.
 - [x] Add shared Supabase email/password auth helpers (not yet wired into app screens).
 - [x] Add direct Supabase Storage photo upload helper using the existing bucket RLS object paths (not yet wired into profile/vehicle screens).
-- [ ] Replace Firebase Auth and Firestore listeners in all three app contexts only after the account and server-operation migration paths are ready.
+- [ ] Replace Firebase Auth and Firestore listeners in all three app contexts only after the account and server-operation migration paths are ready.\n- [x] Add a dedicated private KYC Storage bucket and owner/admin object policies (migration authored; must still be applied and tested in Supabase).
 - Replace shared Firestore services behind stable domain-level service functions.
 - Migrate Passenger, Driver, and Control contexts to Supabase Auth and Realtime.
 - Replace Firebase photo proxy uploads with direct authenticated Supabase Storage uploads. The new helper requires a Supabase Auth session; it must not be called by the still-Firebase-authenticated app until account sign-in/crosswalk migration is complete.

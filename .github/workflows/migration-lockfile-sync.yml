@@ -44,6 +44,12 @@ jobs:
         run: npm run lint
       - name: Build Control
         run: npm run build:control
+      - name: Set up Deno for Supabase Edge Functions
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check Supabase Edge Functions
+        run: deno check supabase/functions/*/index.ts
       - name: Commit generated lockfiles
         run: |
           git add package-lock.json functions/package-lock.json

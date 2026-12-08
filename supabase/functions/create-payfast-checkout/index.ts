@@ -11,9 +11,8 @@ function encode(value: string) {
 }
 
 async function md5(value: string): Promise<string> {
-  const bytes = new TextEncoder().encode(value);
-  const digest = await crypto.subtle.digest('MD5', bytes);
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const { default: CryptoJS } = await import('npm:crypto-js@4.2.0');
+  return CryptoJS.MD5(value).toString(CryptoJS.enc.Hex);
 }
 
 async function signature(fields: Record<string, string>, passphrase: string) {

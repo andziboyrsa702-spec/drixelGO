@@ -11,4 +11,4 @@ export * from './mapServices.ts';
 export * from './uberMapHtml.ts';
 
 export * from './designTokens.ts';
-export * from './supabaseVehicles.ts';
+export * from './supabaseVehicles.ts';export * from './supabaseBookings.ts';

@@ -39,6 +39,12 @@ The database migrations are:
 - `supabase/migrations/20261208000000_initial_drixgo_schema.sql` — core tables, RLS, Realtime, and public photo policies.
 - `supabase/migrations/20261208010000_firebase_uid_crosswalk.sql` — server-only mapping from legacy Firebase UIDs to Supabase Auth UUIDs.
 - `supabase/migrations/20261208020000_private_kyc_storage.sql` — private KYC bucket with owner/admin access policies.
+- `supabase/migrations/20261208030000_driver_location_rpc.sql` — owner-checked driver GPS RPC.
+- `supabase/migrations/20261208040000_atomic_booking_request.sql` — atomic seat-request creation, fare calculation, reservation, and boarding PIN hashing.
+- `supabase/migrations/20261208050000_booking_lifecycle_rpc.sql` — driver/passenger-authorized booking state transitions.
+- `supabase/migrations/20261208060000_payfast_settlement.sql` — server-only idempotent PayFast settlement.
+- `supabase/migrations/20261208070000_push_receipts.sql` — server-only Expo receipt ledger.
+- `supabase/migrations/20261208080000_booking_expiry_worker.sql` — trusted stale-request expiry worker.
 
 It creates the core PostgreSQL tables for profiles, ranks, routes, vehicles, bookings, driver documents, notifications, push tokens, incidents, audit logs, platform configuration, and payments. It enables RLS, applies initial access policies, and adds the operational tables to Supabase Realtime.
 
@@ -75,10 +81,10 @@ Private KYC documents use the `drixgo-kyc-private` bucket created by the third m
 - Add migration-specific indexes and any missing tables before moving app traffic.
 
 ### Phase 2 — secure backend operations
-- Implement transactional RPCs for booking creation, driver acceptance, seat reservations, boarding PIN verification, cancellation, and trip completion.
-- Implement Edge Functions for privileged administration, payment-provider callbacks, notification dispatch, and KYC review.
-- Configure Realtime subscriptions for live vehicles, bookings, and notifications. Shared notification subscription helper is authored; vehicle/booking subscriptions and server-side Expo push dispatch are still outstanding.
-- Add automated RLS and concurrency tests.
+- [x] Author transactional RPCs for booking creation, driver acceptance/rejection, arrival, boarding PIN verification, cancellation, completion, cash settlement, and expiry (SQL migrations authored; not yet applied/tested).
+- [x] Author Supabase Edge Functions for verified account linking, PayFast checkout/ITN, Expo push dispatch, and push receipt reconciliation (not yet deployed).
+- [ ] Configure Supabase Database Webhook for notification inserts and schedule expiry/receipt jobs.
+- [ ] Add automated RLS, booking concurrency, PayFast sandbox, and push delivery tests.
 
 ### Phase 3 — application clients
 - [x] Add a shared Supabase client with persistent Expo Auth sessions.
@@ -86,11 +92,11 @@ Private KYC documents use the `drixgo-kyc-private` bucket created by the third m
 - [x] Add shared Supabase email/password auth helpers (not yet wired into app screens).
 - [x] Add direct Supabase Storage photo upload helper using the existing bucket RLS object paths (not yet wired into profile/vehicle screens).
 - [x] Add a private KYC upload helper that returns a private object path (not yet wired into driver document submission).
-- [x] Add Supabase push-token registration and per-user notification Realtime helpers (not yet wired to app contexts or a server-side Expo push dispatcher).
-- [ ] Replace Firebase Auth and Firestore listeners in all three app contexts only after the account and server-operation migration paths are ready.
+- [x] Add Supabase push-token registration and per-user notification Realtime helpers; driver/passenger push registration now uses Supabase when a Supabase session exists, with Firebase fallback during migration.
+- [ ] Replace Firebase Auth and Firestore listeners in all three app contexts; they remain Firebase-backed pending account/data import.
 - [x] Add a dedicated private KYC Storage bucket and owner/admin object policies (migration authored; must still be applied and tested in Supabase).
-- Replace shared Firestore services behind stable domain-level service functions.
-- Migrate Passenger, Driver, and Control contexts to Supabase Auth and Realtime.
+- [ ] Replace shared Firestore services behind stable domain-level service functions.
+- [ ] Migrate Passenger, Driver, and Control contexts to Supabase Auth and Realtime; the current contexts still depend on Firebase UID and Firestore document shapes.
 - Replace Firebase photo proxy uploads with direct authenticated Supabase Storage uploads. The new helper requires a Supabase Auth session; it must not be called by the still-Firebase-authenticated app until account sign-in/crosswalk migration is complete.
 
 ### Phase 4 — data and account migration
@@ -131,3 +137,55 @@ Apply `supabase/migrations/20261208030000_driver_location_rpc.sql`. It adds `upd
 ### Atomic seat-request creation
 
 Apply `supabase/migrations/20261208040000_atomic_booking_request.sql`. The `create_taxi_seat_request` RPC locks the selected vehicle row, validates availability and payment-method settings, calculates the fare and commission, reserves seats, stores only a salted hash of the boarding PIN, and returns the PIN once to the requesting passenger. The client wrapper is `createSupabaseSeatRequest` in `packages/shared/src/supabaseBookings.ts`. This is a backend foundation only; the passenger context and booking UI remain on Firebase until Supabase Auth IDs and all booking state transitions are migrated together.
+
+
+## Additional Supabase backend work authored on the migration branch
+
+### Booking lifecycle and GPS
+
+- `supabase/migrations/20261208030000_driver_location_rpc.sql` and `packages/shared/src/supabaseVehicles.ts`: authenticated driver-owned location update. The driver's background task now uses this RPC whenever a Supabase session is available; Firebase remains a fallback for accounts not yet linked.
+- `supabase/migrations/20261208040000_atomic_booking_request.sql` and `packages/shared/src/supabaseBookings.ts`: atomic seat reservation and one-time PIN return.
+- `supabase/migrations/20261208050000_booking_lifecycle_rpc.sql` and `packages/shared/src/supabaseBookingLifecycle.ts`: secure accept, reject, arrive, board, complete, passenger cancellation, and cash-payment confirmation transitions. Expiry is intentionally server-only.
+- `supabase/migrations/20261208080000_booking_expiry_worker.sql`: trusted scheduled expiry function.
+
+### Payments
+
+- `supabase/functions/create-payfast-checkout/index.ts`: checks the Supabase-authenticated passenger and booking before generating signed checkout fields.
+- `supabase/functions/payfast-itn/index.ts`: verifies PayFast signature, merchant, amount, booking ownership, and PayFast server validation before settlement.
+- `supabase/migrations/20261208060000_payfast_settlement.sql`: idempotent service-role-only settlement RPC.
+- `packages/shared/src/supabasePayments.ts`: client helper. The passenger checkout component uses the Supabase Edge Function when a Supabase session exists and retains the Firebase checkout only as a migration fallback.
+
+### Push notifications
+
+- `supabase/functions/deliver-push/index.ts`: sends notification inserts to Expo using Supabase push tokens.
+- `supabase/functions/reconcile-push-receipts/index.ts`: checks Expo receipts and removes invalid device tokens.
+- `supabase/migrations/20261208070000_push_receipts.sql`: server-only receipt table.
+- Driver/passenger push registration now stores tokens in Supabase when a Supabase session exists; Firebase registration remains a fallback for old sessions.
+
+### Account linking
+
+- `supabase/functions/link-firebase-account/index.ts` verifies a Firebase ID token and the active Supabase session, requires the same verified email, and writes the legacy UID crosswalk using the service role.
+- `packages/shared/src/supabaseAccountLink.ts` exposes the linking call.
+- This links identities only; it does not import Firestore records or promote driver/admin roles. Do not treat the account as fully migrated until data is imported and the role is confirmed by trusted server-side migration tooling.
+
+## Edge Function configuration still required
+
+Deploy the function directories under `supabase/functions/` using the Supabase CLI or dashboard-supported deployment flow. Configure secrets only in Supabase Edge Function secrets (never in the app or Git):
+
+- `SUPABASE_URL`
+- `SUPABASE_ANON_KEY`
+- `SUPABASE_SERVICE_ROLE_KEY`
+- `FIREBASE_PROJECT_ID=gen-lang-client-0730244793` (account-linking bridge only)
+- `PAYFAST_MERCHANT_ID`
+- `PAYFAST_MERCHANT_KEY`
+- `PAYFAST_PASSPHRASE`
+- `PAYFAST_MODE=sandbox` initially
+- `DRIXGO_PUBLIC_URL`
+- `DRIXGO_NOTIFICATION_WEBHOOK_SECRET`
+- `DRIXGO_CRON_SECRET`
+
+After deploying `deliver-push`, configure a Supabase Database Webhook on `public.notifications` for INSERT events, targeting `/functions/v1/deliver-push`, and send the `x-drixgo-webhook-secret` header. Configure a scheduled call to `reconcile-push-receipts` every 15 minutes with `x-drixgo-cron-secret`. Schedule `select public.expire_stale_taxi_bookings();` every minute using Supabase Cron, with service-role execution. Use PayFast sandbox credentials and complete a verified end-to-end test before enabling live mode.
+
+## Current verification status
+
+No Supabase SQL migration in this branch has been applied by the code changes, no Edge Function has been deployed, and no app build/typecheck or integration test has been run. The three app contexts and shared Firestore service layer still use Firebase. Firebase remains required and must not be removed yet.

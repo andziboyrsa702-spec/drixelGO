@@ -1,8 +1,7 @@
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
-import { db, supabase, updateSupabaseDriverLocation } from '@drixgo/shared';
+import { getSupabaseSession, updateSupabaseDriverLocation } from '@drixgo/shared';
 
 export const DRIXGO_DRIVER_LOCATION_TASK = 'DRIXGO_DRIVER_BACKGROUND_LOCATION';
 
@@ -16,26 +15,22 @@ TaskManager.defineTask(DRIXGO_DRIVER_LOCATION_TASK, async ({ data, error }) => {
   const locations = (data as LocationTaskData | undefined)?.locations;
   const latest = locations?.[locations.length - 1];
   if (!latest) return;
+
   const taxiId = await AsyncStorage.getItem('drixgo.activeTaxiId');
   if (!taxiId) return;
+
   try {
-    const { data: { session } } = await supabase.auth.getSession();
-    if (session) {
-      await updateSupabaseDriverLocation({
-        vehicleId: taxiId,
-        lat: latest.coords.latitude,
-        lng: latest.coords.longitude,
-        heading: Math.max(0, Math.round(latest.coords.heading ?? 0)),
-      });
+    const session = await getSupabaseSession();
+    if (!session) {
+      await stopDriverBackgroundLocation();
       return;
     }
 
-    // Temporary dual-run bridge for existing Firebase-only driver sessions.
-    await updateDoc(doc(db, 'taxis', taxiId), {
+    await updateSupabaseDriverLocation({
+      vehicleId: taxiId,
       lat: latest.coords.latitude,
       lng: latest.coords.longitude,
       heading: Math.max(0, Math.round(latest.coords.heading ?? 0)),
-      updatedAt: serverTimestamp(),
     });
   } catch (writeError) {
     console.warn('DrixGO background GPS update was not synced:', writeError);

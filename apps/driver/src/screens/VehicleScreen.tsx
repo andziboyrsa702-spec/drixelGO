@@ -11,13 +11,13 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { registerDriverVehicleAndDocs, reverseGeocodePoint, uploadVehiclePhotoAndAttach } from '@drixgo/shared';
+import { registerDriverVehicleAndDocsWithIds, reverseGeocodePoint, uploadAndAttachSupabaseKycDocument, uploadVehiclePhotoAndAttach } from '@drixgo/shared';
 import { useDriver } from '../context/DriverContext';
 import { COLORS } from '../theme';
 
 export function VehicleScreen() {
   const {
-    firebaseUser,
+    authUser,
     userProfile,
     isAdmin,
     setAuthModalOpen,
@@ -41,7 +41,9 @@ export function VehicleScreen() {
   const [datePickerOpen,setDatePickerOpen]=useState(false);
   const [dateDraft,setDateDraft]=useState(new Date());
   const photoKinds = [{key:'front',label:'Front'},{key:'back',label:'Back'},{key:'interior',label:'Interior / seats'},{key:'plate',label:'Registration plate'}] as const;
-  const [pendingPhotoTaxiId, setPendingPhotoTaxiId] = useState<string | null>(null);
+  const [kycFiles, setKycFiles] = useState<Record<'licence'|'pdp'|'permit', string | null>>({ licence: null, pdp: null, permit: null });
+  const kycFileKinds = [{ key: 'licence', label: 'Driver Licence (private)' }, { key: 'pdp', label: 'PrDP Card (private)' }, { key: 'permit', label: 'Operating Permit (private)' }] as const;
+  const [pendingSubmission, setPendingSubmission] = useState<{ taxiId: string; documentId: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [kycStep, setKycStep] = useState(0);
@@ -55,7 +57,7 @@ export function VehicleScreen() {
     { label: 'Mercedes-Benz Sprinter', era: '1990s–current', years: '1995–current', value: 'Mercedes-Benz Sprinter' },
   ];
 
-  if (!firebaseUser) {
+  if (!authUser) {
     return (
       <View style={styles.gate}>
         <Text style={styles.gateTitle}>Vehicle & PrDP Onboarding</Text>
@@ -82,6 +84,13 @@ export function VehicleScreen() {
       quality: 0.8,
     });
     if (!result.canceled && result.assets[0]?.uri) setVehiclePhotos(current=>({...current,[kind]:result.assets[0].uri}));
+  };
+
+  const pickKycFile = async (kind: 'licence'|'pdp'|'permit') => {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) { setMsg({ type: 'err', text: 'Allow photo-library access to attach compliance documents.' }); return; }
+    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, quality: 0.85 });
+    if (!result.canceled && result.assets[0]?.uri) setKycFiles(current => ({ ...current, [kind]: result.assets[0].uri }));
   };
 
   const handleRegister = async () => {
@@ -117,9 +126,9 @@ export function VehicleScreen() {
         lat: driverLocation.lat,
         lng: driverLocation.lng,
       });
-      const taxiId = pendingPhotoTaxiId ?? await registerDriverVehicleAndDocs({
-        driverUid: firebaseUser.uid,
-        driverName: userProfile?.displayName || firebaseUser.displayName || 'Driver',
+      const submission = pendingSubmission ?? await registerDriverVehicleAndDocsWithIds({
+        driverUid: authUser.uid,
+        driverName: userProfile?.displayName || authUser.displayName || 'Driver',
         driverAge: Number(driverAge),
         registrationPlate: plate.trim(),
         vehicleModel: model.trim(),
@@ -136,14 +145,20 @@ export function VehicleScreen() {
         operatingPermitRef: permitRef.trim(),
         associationName: association.trim(),
         licenceExpiry: expiry.trim(),
-        isAdminAutoApprove: false,
+        
       });
-      setPendingPhotoTaxiId(taxiId);
+      const { taxiId, documentId } = submission;
+      setPendingSubmission(submission);
       for (const photo of photoKinds) {
         const uri=vehiclePhotos[photo.key];
-        if(uri) await uploadVehiclePhotoAndAttach({driverUid:firebaseUser.uid,taxiId,localUri:uri,photoKind:photo.key});
+        if(uri) await uploadVehiclePhotoAndAttach({driverUid:authUser.uid,taxiId,localUri:uri,photoKind:photo.key});
       }
-      setPendingPhotoTaxiId(null);
+      for (const docItem of kycFileKinds) {
+        const kycUri = kycFiles[docItem.key];
+        if (kycUri) await uploadAndAttachSupabaseKycDocument(kycUri, { vehicleId: taxiId, documentId, fileName: docItem.key });
+      }
+      setPendingSubmission(null);
+      setKycFiles({ licence: null, pdp: null, permit: null });
       setVehiclePhotos({front:null,back:null,interior:null,plate:null});
       setPlate('');
       setModel('');
@@ -155,14 +170,7 @@ export function VehicleScreen() {
       });
     } catch (err) {
       const raw = err instanceof Error ? err.message : 'Registration failed.';
-      if (raw.includes('Missing or insufficient permissions')) {
-        setMsg({
-          type: 'err',
-          text: 'Permission denied by Firestore rules. Publish the updated firestore.rules in Firebase Console so signed-in drivers can submit vehicles.',
-        });
-      } else {
-        setMsg({ type: 'err', text: raw });
-      }
+      setMsg({ type: 'err', text: raw });
     } finally {
       setBusy(false);
     }
@@ -320,6 +328,9 @@ export function VehicleScreen() {
 
         <Text style={styles.label}>Licence Expiry</Text>
         <Pressable style={styles.input} onPress={()=>{setDateDraft(expiry?new Date(expiry+'T12:00:00'):new Date());setDatePickerOpen(true);}}><Text style={{color:expiry?COLORS.navy900:COLORS.slate500}}>{expiry || 'Choose expiry date'}</Text></Pressable>
+        <Text style={styles.label}>Upload Compliance Documents (Private & Encrypted)</Text>
+        <Text style={styles.helper}>Stored in a private bucket visible only to you and verified DrixGO Control administrators.</Text>
+        {kycFileKinds.map(docItem => <View key={docItem.key} style={styles.photoRow}><View style={{ flex: 1 }}><Text style={styles.photoTitle}>{docItem.label}</Text><Text style={styles.helper}>{kycFiles[docItem.key] ? 'Attached' : 'Optional photo of document'}</Text></View><Pressable onPress={() => void pickKycFile(docItem.key)} style={styles.photoPick}><Text style={styles.photoPickText}>{kycFiles[docItem.key] ? 'Replace' : 'Attach'}</Text></Pressable></View>)}
 
 
         </>}

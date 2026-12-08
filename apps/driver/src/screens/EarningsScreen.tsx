@@ -1,19 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import { Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { confirmCashPaymentReceived, formatTimestamp, formatZar, rateBookingParticipant } from '@drixgo/shared';
+import { confirmCashPaymentReceived, formatTimestamp, formatZar, timestampToMillis, rateBookingParticipant } from '@drixgo/shared';
 import { useDriver } from '../context/DriverContext';
 import { COLORS } from '../theme';
 import { EmptyState, StatusPill } from '../components/DrixUI';
 
 type Period = 'Today' | 'Week' | 'Month';
 const DAY = 86400000;
-function dateMs(value:any):number {
-  if (!value) return 0;
-  if (typeof value.toMillis === 'function') return value.toMillis();
-  if (value instanceof Date) return value.getTime();
-  return 0;
-}
+function dateMs(value: any): number { return timestampToMillis(value); }
 function periodStart(period:Period, now:Date):number {
   const start=new Date(now);
   start.setHours(0,0,0,0);
@@ -22,7 +17,7 @@ function periodStart(period:Period, now:Date):number {
   return start.getTime();
 }
 export function EarningsScreen() {
-  const { firebaseUser, bookings, setAuthModalOpen } = useDriver();
+  const { authUser, bookings, setAuthModalOpen } = useDriver();
   const [cashBusyId,setCashBusyId]=useState<string|null>(null);
   const [period,setPeriod]=useState<Period>('Today');
   const [expandedId,setExpandedId]=useState<string|null>(null);
@@ -48,7 +43,7 @@ export function EarningsScreen() {
     return days;
   },[completed]);
   const maxBar=Math.max(1,...weekly.map(d=>d.value));
-  if(!firebaseUser)return <View style={styles.gate}><Text style={styles.title}>Earnings</Text><Text style={styles.muted}>Sign in to view your completed trips and earnings.</Text><Pressable onPress={()=>setAuthModalOpen(true)} style={styles.primary}><Text style={styles.primaryText}>Sign In</Text></Pressable></View>;
+  if(!authUser)return <View style={styles.gate}><Text style={styles.title}>Earnings</Text><Text style={styles.muted}>Sign in to view your completed trips and earnings.</Text><Pressable onPress={()=>setAuthModalOpen(true)} style={styles.primary}><Text style={styles.primaryText}>Sign In</Text></Pressable></View>;
   return <FlatList
     style={styles.root} contentContainerStyle={styles.content} data={filtered}
     keyExtractor={b=>b.id}

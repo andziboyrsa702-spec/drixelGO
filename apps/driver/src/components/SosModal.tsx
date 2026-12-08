@@ -32,7 +32,7 @@ export function SosModal({
   onClose: () => void;
   activeTaxiId?: string;
 }) {
-  const { firebaseUser, userProfile, driverLocation, platformConfig, setAuthModalOpen } =
+  const { authUser, userProfile, driverLocation, platformConfig, setAuthModalOpen } =
     useDriver();
 
   const [category, setCategory] = useState<IncidentCategory>('sos_emergency');
@@ -47,7 +47,7 @@ export function SosModal({
   };
 
   const handleSubmit = async () => {
-    if (!firebaseUser) {
+    if (!authUser) {
       onClose();
       setAuthModalOpen(true);
       return;
@@ -60,8 +60,8 @@ export function SosModal({
     setError(null);
     try {
       const id = await reportIncidentOrSos({
-        reporterUid: firebaseUser.uid,
-        reporterName: userProfile?.displayName || firebaseUser.displayName || 'Driver',
+        reporterUid: authUser.uid,
+        reporterName: userProfile?.displayName || authUser.displayName || 'Driver',
         reporterRole: 'driver',
         taxiId: activeTaxiId,
         category,

@@ -22,16 +22,17 @@ export function AuthModal() {
   const {
     authModalOpen,
     setAuthModalOpen,
-    firebaseUser,
+    authUser,
     userProfile,
     signInEmail,
     signUpEmail,
     resendVerification,
+    sendPasswordReset,
     logout,
     refreshProfile,
   } = useDriver();
 
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+  const [mode, setMode] = useState<'signin' | 'signup' | 'reset'>('signin');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('+27 ');
   const [email, setEmail] = useState('');
@@ -53,11 +54,18 @@ export function AuthModal() {
     setError(null);
     setInfo(null);
     try {
-      if (mode === 'signin') {
+      if (mode === 'reset') {
+        await sendPasswordReset(email);
+        setInfo('Password reset link sent. Check your email inbox.');
+      } else if (mode === 'signin') {
         await signInEmail(email, password);
       } else {
         if (name.trim().length < 2) throw new Error('Enter your full driver name.');
-        await signUpEmail(name, phone, email, password);
+        const { needsEmailVerification } = await signUpEmail(name, phone, email, password);
+        if (needsEmailVerification) {
+          setInfo('Driver account created. Verify your email from your inbox, then sign in.');
+          setMode('signin');
+        }
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Driver sign-in failed.');
@@ -67,7 +75,7 @@ export function AuthModal() {
   };
 
   const handleAvatarChange = async () => {
-    if (!firebaseUser) return;
+    if (!authUser) return;
     setAvatarBusy(true);
     setError(null);
     setInfo(null);
@@ -82,7 +90,7 @@ export function AuthModal() {
       });
       const uri = !result.canceled ? result.assets[0]?.uri : undefined;
       if (!uri) return;
-      await uploadUserAvatar(firebaseUser.uid, uri);
+      await uploadUserAvatar(authUser.uid, uri);
       await refreshProfile();
       setInfo('Profile photo uploaded successfully.');
     } catch (err) {
@@ -93,14 +101,14 @@ export function AuthModal() {
   };
 
   const handleSave = async () => {
-    if (!firebaseUser) return;
+    if (!authUser) return;
     setBusy(true);
     setError(null);
     setInfo(null);
     try {
       await updateUserPhoneAndName(
-        firebaseUser.uid,
-        name || firebaseUser.displayName || 'DrixGO Driver',
+        authUser.uid,
+        name || authUser.displayName || 'DrixGO Driver',
         phone
       );
       await refreshProfile();
@@ -122,7 +130,7 @@ export function AuthModal() {
           <View style={styles.header}>
             <View>
               <Text style={styles.headerTitle}>
-                {firebaseUser ? 'Driver Account' : 'DrixGO Driver'}
+                {authUser ? 'Driver Account' : 'DrixGO Driver'}
               </Text>
               <Text style={styles.headerSub}>Minibus Dispatch & Live Seat Control</Text>
             </View>
@@ -132,43 +140,67 @@ export function AuthModal() {
           </View>
 
           <ScrollView contentContainerStyle={styles.body}>
-            {firebaseUser ? (
+            {authUser ? (
               <View style={styles.form}>
-                <Pressable onPress={() => void handleAvatarChange()} disabled={avatarBusy} style={{ alignSelf: 'center', alignItems: 'center', gap: 8, paddingVertical: 8 }}>
+                <Pressable
+                  onPress={() => void handleAvatarChange()}
+                  disabled={avatarBusy}
+                  style={{ alignSelf: 'center', alignItems: 'center', gap: 8, paddingVertical: 8 }}
+                >
                   {userProfile?.avatarUrl ? (
-                    <Image source={{ uri: userProfile.avatarUrl }} style={{ width: 88, height: 88, borderRadius: 44, backgroundColor: COLORS.slate100 }} />
+                    <Image
+                      source={{ uri: userProfile.avatarUrl }}
+                      style={{ width: 88, height: 88, borderRadius: 44, backgroundColor: COLORS.slate100 }}
+                    />
                   ) : (
-                    <View style={{ width: 88, height: 88, borderRadius: 44, backgroundColor: COLORS.slate100, alignItems: 'center', justifyContent: 'center' }}>
+                    <View
+                      style={{
+                        width: 88,
+                        height: 88,
+                        borderRadius: 44,
+                        backgroundColor: COLORS.slate100,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
                       <Ionicons name="person" size={36} color={COLORS.slate500} />
                     </View>
                   )}
-                  <Text style={{ color: COLORS.navy800, fontSize: 12, fontWeight: '700' }}>{avatarBusy ? 'Uploading photo…' : 'Add / change profile photo'}</Text>
+                  <Text style={{ color: COLORS.navy800, fontSize: 12, fontWeight: '700' }}>
+                    {avatarBusy ? 'Uploading photo…' : 'Add / change profile photo'}
+                  </Text>
                 </Pressable>
 
                 <Text style={styles.meta}>
-                  Signed in as <Text style={styles.bold}>{firebaseUser.email}</Text>
+                  Signed in as <Text style={styles.bold}>{authUser.email}</Text>
                 </Text>
+                {userProfile && (
+                  <Text style={styles.meta}>
+                    Role: <Text style={styles.bold}>{userProfile.role.toUpperCase()}</Text> · Status:{' '}
+                    <Text style={styles.bold}>{userProfile.status.toUpperCase()}</Text>
+                  </Text>
+                )}
 
-                {!firebaseUser.emailVerified && (
+                {!authUser.emailVerified && (
                   <View style={styles.verifyBox}>
                     <Text style={styles.verifyText}>
-                      Verify your email address so DrixGO security rules allow vehicle onboarding &
-                      seat dispatch.
+                      Verify your email address to keep your driver account and KYC submissions active.
                     </Text>
                     <View style={styles.verifyRow}>
                       <Pressable
                         onPress={async () => {
-                          await resendVerification();
-                          setInfo('Verification email sent.');
+                          try {
+                            await resendVerification();
+                            setInfo('Verification email sent. Check your inbox.');
+                          } catch (err) {
+                            setError(err instanceof Error ? err.message : 'Could not resend email.');
+                          }
                         }}
                         style={styles.smallDarkBtn}
                       >
                         <Text style={styles.smallDarkBtnText}>Resend Email</Text>
                       </Pressable>
-                      <Pressable
-                        onPress={() => void refreshProfile()}
-                        style={styles.smallOutlineBtn}
-                      >
+                      <Pressable onPress={() => void refreshProfile()} style={styles.smallOutlineBtn}>
                         <Text style={styles.smallOutlineBtnText}>Refresh Status</Text>
                       </Pressable>
                     </View>
@@ -176,14 +208,20 @@ export function AuthModal() {
                 )}
 
                 <Text style={styles.label}>Driver Full Name</Text>
-                <TextInput style={styles.input} value={name} onChangeText={setName} />
+                <TextInput
+                  style={styles.input}
+                  value={name}
+                  onChangeText={setName}
+                  placeholder="Driver name"
+                />
 
-                <Text style={styles.label}>Mobile Number (+27)</Text>
+                <Text style={styles.label}>SA Mobile Number (+27)</Text>
                 <TextInput
                   style={styles.input}
                   value={phone}
                   onChangeText={setPhone}
                   keyboardType="phone-pad"
+                  placeholder="+27 82 555 0194"
                 />
 
                 {error && <Text style={styles.errorBox}>{error}</Text>}
@@ -193,7 +231,7 @@ export function AuthModal() {
                   {busy ? (
                     <ActivityIndicator color={COLORS.navy900} />
                   ) : (
-                    <Text style={styles.primaryBtnText}>Save Driver Details</Text>
+                    <Text style={styles.primaryBtnText}>Save Driver Profile</Text>
                   )}
                 </Pressable>
 
@@ -215,25 +253,23 @@ export function AuthModal() {
                     onPress={() => {
                       setMode('signin');
                       setError(null);
+                      setInfo(null);
                     }}
                     style={[styles.segmentBtn, mode === 'signin' && styles.segmentActive]}
                   >
-                    <Text
-                      style={[styles.segmentText, mode === 'signin' && styles.segmentTextActive]}
-                    >
-                      Driver Sign In
+                    <Text style={[styles.segmentText, mode === 'signin' && styles.segmentTextActive]}>
+                      Sign In
                     </Text>
                   </Pressable>
                   <Pressable
                     onPress={() => {
                       setMode('signup');
                       setError(null);
+                      setInfo(null);
                     }}
                     style={[styles.segmentBtn, mode === 'signup' && styles.segmentActive]}
                   >
-                    <Text
-                      style={[styles.segmentText, mode === 'signup' && styles.segmentTextActive]}
-                    >
+                    <Text style={[styles.segmentText, mode === 'signup' && styles.segmentTextActive]}>
                       Register Driver
                     </Text>
                   </Pressable>
@@ -241,7 +277,7 @@ export function AuthModal() {
 
                 {mode === 'signup' && (
                   <>
-                    <Text style={styles.label}>Driver Full Name</Text>
+                    <Text style={styles.label}>Full Name</Text>
                     <TextInput
                       style={styles.input}
                       value={name}
@@ -269,26 +305,59 @@ export function AuthModal() {
                   placeholder="driver@drixgo.co.za"
                 />
 
-                <Text style={styles.label}>Password</Text>
-                <TextInput
-                  style={styles.input}
-                  value={password}
-                  onChangeText={setPassword}
-                  secureTextEntry
-                  placeholder="Minimum 6 characters"
-                />
+                {mode !== 'reset' && (
+                  <>
+                    <Text style={styles.label}>Password</Text>
+                    <TextInput
+                      style={styles.input}
+                      value={password}
+                      onChangeText={setPassword}
+                      secureTextEntry
+                      placeholder="Minimum 6 characters"
+                    />
+                  </>
+                )}
 
                 {error && <Text style={styles.errorBox}>{error}</Text>}
+                {info && <Text style={styles.infoBox}>{info}</Text>}
 
                 <Pressable disabled={busy} onPress={handleAuth} style={styles.primaryBtn}>
                   {busy ? (
                     <ActivityIndicator color={COLORS.navy900} />
                   ) : (
                     <Text style={styles.primaryBtnText}>
-                      {mode === 'signin' ? 'Sign In to Driver Console' : 'Create Driver Account'}
+                      {mode === 'reset'
+                        ? 'Send Reset Link'
+                        : mode === 'signin'
+                          ? 'Sign In to Driver Console'
+                          : 'Create Driver Account'}
                     </Text>
                   )}
                 </Pressable>
+
+                {mode === 'signin' ? (
+                  <Pressable
+                    onPress={() => {
+                      setMode('reset');
+                      setError(null);
+                      setInfo(null);
+                    }}
+                    style={styles.linkBtn}
+                  >
+                    <Text style={styles.linkText}>Forgot your password?</Text>
+                  </Pressable>
+                ) : mode === 'reset' ? (
+                  <Pressable
+                    onPress={() => {
+                      setMode('signin');
+                      setError(null);
+                      setInfo(null);
+                    }}
+                    style={styles.linkBtn}
+                  >
+                    <Text style={styles.linkText}>Back to Sign In</Text>
+                  </Pressable>
+                ) : null}
               </View>
             )}
           </ScrollView>
@@ -351,6 +420,8 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   primaryBtnText: { fontSize: 15, fontWeight: '700', color: COLORS.white },
+  linkBtn: { alignItems: 'center', paddingVertical: 8 },
+  linkText: { fontSize: 13, fontWeight: '600', color: COLORS.navy800 },
   logoutBtn: {
     height: 46,
     borderRadius: 12,

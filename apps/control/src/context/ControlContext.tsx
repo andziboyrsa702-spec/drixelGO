@@ -1,52 +1,47 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
-  ConfirmationResult,
-  getAuth,
-  onAuthStateChanged,
-  RecaptchaVerifier,
-  signInWithEmailAndPassword,
-  signInWithPhoneNumber,
-  signInWithPopup,
-  signOut,
-  User,
-} from 'firebase/auth';
-import {
-  collection,
-  doc,
-  getDoc,
-  limit,
-  onSnapshot,
-  orderBy,
-  query,
-  where,
-} from 'firebase/firestore';
-import {
   AuditLog,
-  BOOTSTRAPPED_ADMIN_EMAIL,
-  createGoogleAuthProvider,
-  db,
   DEFAULT_MAP_CENTER,
   DEFAULT_PLATFORM_CONFIG,
   DriverDocument,
+  DrixAuthUser,
   ensureUserProfile,
-  firebaseApp,
+  getSupabasePlatformConfig,
+  getSupabaseProfile,
+  getSupabaseSession,
   IncidentReport,
   initializePlatformDefaults,
+  isSupabaseConfigured,
+  listSupabaseAuditLogs,
+  listSupabaseBookings,
+  listSupabaseDriverDocuments,
+  listSupabaseIncidents,
+  listSupabaseNotifications,
+  listSupabasePayments,
+  listSupabaseRanks,
+  listSupabaseRoutes,
+  listSupabaseUsers,
+  listSupabaseVehicles,
+  onSupabaseAuthStateChange,
+  PaymentRecord,
   PlatformConfig,
-  registerAuth,
   SeatBooking,
+  subscribeSupabaseTable,
+  supabaseRefreshUser,
+  supabaseResetPassword,
+  supabaseSignIn,
+  supabaseSignInWithGoogle,
+  supabaseSignOut,
   TaxiRank,
   TaxiRoute,
   TaxiVehicle,
+  toDrixAuthUser,
   UserNotification,
   UserProfile,
 } from '@drixgo/shared';
 
-const auth = registerAuth(getAuth(firebaseApp));
-const googleAuthProvider = createGoogleAuthProvider();
-
 interface ControlContextValue {
-  firebaseUser: User | null;
+  authUser: DrixAuthUser | null;
   authReady: boolean;
   userProfile: UserProfile | null;
   isAdmin: boolean;
@@ -54,7 +49,7 @@ interface ControlContextValue {
   setAuthModalOpen: (open: boolean) => void;
   signInGoogle: () => Promise<void>;
   signInEmail: (email: string, password: string) => Promise<void>;
-  startPhoneSignIn: (phoneE164: string, containerId: string) => Promise<ConfirmationResult>;
+  sendPasswordReset: (email: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
 
@@ -63,6 +58,7 @@ interface ControlContextValue {
   ranks: TaxiRank[];
   taxis: TaxiVehicle[];
   bookings: SeatBooking[];
+  payments: PaymentRecord[];
   notifications: UserNotification[];
   driverDocuments: DriverDocument[];
   incidents: IncidentReport[];
@@ -78,10 +74,9 @@ interface ControlContextValue {
 const ControlContext = createContext<ControlContextValue | null>(null);
 
 export function ControlProvider({ children }: { children: React.ReactNode }) {
-  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [authUser, setAuthUser] = useState<DrixAuthUser | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
-  const [isAdmin, setIsAdmin] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
 
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number }>(DEFAULT_MAP_CENTER);
@@ -90,6 +85,7 @@ export function ControlProvider({ children }: { children: React.ReactNode }) {
   const [ranks, setRanks] = useState<TaxiRank[]>([]);
   const [taxis, setTaxis] = useState<TaxiVehicle[]>([]);
   const [bookings, setBookings] = useState<SeatBooking[]>([]);
+  const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [notifications, setNotifications] = useState<UserNotification[]>([]);
   const [driverDocuments, setDriverDocuments] = useState<DriverDocument[]>([]);
   const [incidents, setIncidents] = useState<IncidentReport[]>([]);
@@ -99,7 +95,9 @@ export function ControlProvider({ children }: { children: React.ReactNode }) {
   const [dataLoading, setDataLoading] = useState(true);
   const [seeding, setSeeding] = useState(false);
 
-  // Center map on the operator's actual browser geolocation when allowed
+  // Trusted database role check (enforced server-side by PostgreSQL RLS and is_admin())
+  const isAdmin = Boolean(userProfile && userProfile.role === 'admin' && userProfile.status === 'active');
+
   useEffect(() => {
     if (!('geolocation' in navigator)) return;
     navigator.geolocation.getCurrentPosition(
@@ -111,223 +109,257 @@ export function ControlProvider({ children }: { children: React.ReactNode }) {
     );
   }, []);
 
-  const checkAndLoadProfile = useCallback(async (u: User) => {
-    const bootstrapped =
-      Boolean(u.emailVerified) &&
-      u.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
-
-    let adminDocExists = false;
-    try {
-      const adminSnap = await getDoc(doc(db, 'admins', u.uid));
-      adminDocExists = adminSnap.exists();
-    } catch {
-      adminDocExists = false;
-    }
-
-    const adminFlag = bootstrapped || adminDocExists;
-    setIsAdmin(adminFlag);
-
+  const loadOperatorProfile = useCallback(async (u: DrixAuthUser) => {
     try {
       const profile = await ensureUserProfile({
         uid: u.uid,
-        displayName: u.displayName || u.phoneNumber || 'Operator',
+        displayName: u.displayName || u.phone || 'Operator',
         email: u.email || '',
-        phone: u.phoneNumber || '+27 ',
-        avatarUrl: u.photoURL || '',
-        isAdminUser: adminFlag,
+        phone: u.phone || '',
       });
       setUserProfile(profile);
     } catch (err) {
       console.warn('Could not sync operator profile:', err);
+      setUserProfile(null);
     }
   }, []);
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (u) => {
-      setFirebaseUser(u);
-      if (u) {
-        await checkAndLoadProfile(u);
+    if (!isSupabaseConfigured()) {
+      setAuthReady(true);
+      setDataLoading(false);
+      return;
+    }
+
+    let mounted = true;
+
+    getSupabaseSession()
+      .then(async (session) => {
+        if (!mounted) return;
+        const user = toDrixAuthUser(session?.user ?? null);
+        setAuthUser(user);
+        if (user) {
+          await loadOperatorProfile(user);
+        } else {
+          setUserProfile(null);
+        }
+        setAuthReady(true);
+      })
+      .catch((err) => {
+        console.warn('Initial Control session check failed:', err);
+        if (mounted) setAuthReady(true);
+      });
+
+    const { data: { subscription } } = onSupabaseAuthStateChange((_event, session) => {
+      const user = toDrixAuthUser(session?.user ?? null);
+      setAuthUser(user);
+      if (user) {
+        void loadOperatorProfile(user);
       } else {
         setUserProfile(null);
-        setIsAdmin(false);
       }
       setAuthReady(true);
     });
-    return unsub;
-  }, [checkAndLoadProfile]);
-
-  useEffect(() => {
-    if (!authReady) return;
-
-    const routesQ = isAdmin
-      ? query(collection(db, 'routes'), limit(100))
-      : query(collection(db, 'routes'), where('active', '==', true), limit(100));
-
-    const ranksQ = isAdmin
-      ? query(collection(db, 'ranks'), limit(100))
-      : query(collection(db, 'ranks'), where('active', '==', true), limit(100));
-
-    const taxisQ = isAdmin
-      ? query(collection(db, 'taxis'), limit(100))
-      : query(collection(db, 'taxis'), where('verificationStatus', '==', 'approved'), limit(100));
-
-    const unsubRoutes = onSnapshot(
-      routesQ,
-      (snap) => setRoutes(snap.docs.map((d) => d.data() as TaxiRoute)),
-      (err) => console.warn('Routes listener warning:', err.message)
-    );
-
-    const unsubRanks = onSnapshot(
-      ranksQ,
-      (snap) => setRanks(snap.docs.map((d) => d.data() as TaxiRank)),
-      (err) => console.warn('Ranks listener warning:', err.message)
-    );
-
-    const unsubTaxis = onSnapshot(
-      taxisQ,
-      (snap) => {
-        setTaxis(snap.docs.map((d) => d.data() as TaxiVehicle));
-        setDataLoading(false);
-      },
-      (err) => {
-        setDataLoading(false);
-        console.warn('Taxis listener warning:', err.message);
-      }
-    );
-
-    const unsubConfig = onSnapshot(
-      doc(db, 'platformConfig', 'default'),
-      (snap) => {
-        if (snap.exists()) {
-          setPlatformConfig(snap.data() as PlatformConfig);
-        }
-      },
-      (err) => console.warn('Config listener warning:', err.message)
-    );
 
     return () => {
-      unsubRoutes();
-      unsubRanks();
-      unsubTaxis();
-      unsubConfig();
+      mounted = false;
+      subscription.unsubscribe();
     };
-  }, [authReady, isAdmin]);
+  }, [loadOperatorProfile]);
 
-  const uid = firebaseUser?.uid ?? null;
+  const uid = authUser?.uid ?? null;
+
+  // Authenticated Control data & realtime subscriptions
   useEffect(() => {
-    if (!authReady || !uid) {
+    if (!authReady) return;
+    if (!uid || !isSupabaseConfigured()) {
+      setRoutes([]);
+      setRanks([]);
+      setTaxis([]);
       setBookings([]);
-      setNotifications([]);
+      setPayments([]);
       setDriverDocuments([]);
       setIncidents([]);
       setAllUsers([]);
       setAuditLogs([]);
+      setNotifications([]);
+      setPlatformConfig(DEFAULT_PLATFORM_CONFIG);
+      setDataLoading(false);
       return;
     }
 
-    const unsubs: Array<() => void> = [];
+    let active = true;
 
-    if (isAdmin) {
-      unsubs.push(
-        onSnapshot(
-          query(collection(db, 'bookings'), orderBy('createdAt', 'desc'), limit(100)),
-          (snap) => setBookings(snap.docs.map((d) => d.data() as SeatBooking)),
-          (err) => console.warn('Bookings listener warning:', err.message)
-        )
-      );
-      unsubs.push(
-        onSnapshot(
-          query(collection(db, 'driverDocuments'), limit(100)),
-          (snap) => setDriverDocuments(snap.docs.map((d) => d.data() as DriverDocument)),
-          (err) => console.warn('Driver docs listener warning:', err.message)
-        )
-      );
-      unsubs.push(
-        onSnapshot(
-          query(collection(db, 'incidents'), orderBy('createdAt', 'desc'), limit(100)),
-          (snap) => setIncidents(snap.docs.map((d) => d.data() as IncidentReport)),
-          (err) => console.warn('Incidents listener warning:', err.message)
-        )
-      );
-      unsubs.push(
-        onSnapshot(
-          query(collection(db, 'users'), limit(100)),
-          (snap) => setAllUsers(snap.docs.map((d) => d.data() as UserProfile)),
-          (err) => console.warn('Users listener warning:', err.message)
-        )
-      );
-      unsubs.push(
-        onSnapshot(
-          query(collection(db, 'auditLogs'), orderBy('createdAt', 'desc'), limit(100)),
-          (snap) => setAuditLogs(snap.docs.map((d) => d.data() as AuditLog)),
-          (err) => console.warn('Audit logs listener warning:', err.message)
-        )
-      );
+    const refreshNotifications = () => {
+      listSupabaseNotifications(uid, 30)
+        .then((list) => {
+          if (active) setNotifications(list);
+        })
+        .catch((err) => console.warn('Notifications fetch warning:', err));
+    };
+
+    refreshNotifications();
+    const unsubNotifs = subscribeSupabaseTable('notifications', refreshNotifications, {
+      column: 'recipient_uid',
+      value: uid,
+    });
+
+    if (!isAdmin) {
+      setRoutes([]);
+      setRanks([]);
+      setTaxis([]);
+      setBookings([]);
+      setPayments([]);
+      setDriverDocuments([]);
+      setIncidents([]);
+      setAllUsers([]);
+      setAuditLogs([]);
+      setDataLoading(false);
+      return () => {
+        active = false;
+        unsubNotifs();
+      };
     }
 
-    unsubs.push(
-      onSnapshot(
-        query(collection(db, 'notifications'), where('recipientUid', '==', uid), limit(30)),
-        (snap) => {
-          const list = snap.docs
-            .map((d) => d.data() as UserNotification)
-            .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
-          setNotifications(list);
-        },
-        (err) => console.warn('Notifications listener warning:', err.message)
-      )
-    );
+    setDataLoading(true);
 
-    return () => unsubs.forEach((fn) => fn());
+    const refreshRoutes = () => {
+      listSupabaseRoutes(false)
+        .then((list) => { if (active) setRoutes(list); })
+        .catch((err) => console.warn('Routes warning:', err));
+    };
+    const refreshRanks = () => {
+      listSupabaseRanks(false)
+        .then((list) => { if (active) setRanks(list); })
+        .catch((err) => console.warn('Ranks warning:', err));
+    };
+    const refreshTaxis = () => {
+      listSupabaseVehicles({})
+        .then((list) => {
+          if (active) {
+            setTaxis(list);
+            setDataLoading(false);
+          }
+        })
+        .catch((err) => {
+          if (active) setDataLoading(false);
+          console.warn('Taxis warning:', err);
+        });
+    };
+    const refreshConfig = () => {
+      getSupabasePlatformConfig()
+        .then((cfg) => { if (active && cfg) setPlatformConfig(cfg); })
+        .catch((err) => console.warn('Platform config warning:', err));
+    };
+    const refreshBookings = () => {
+      listSupabaseBookings({ limit: 100 })
+        .then((list) => { if (active) setBookings(list); })
+        .catch((err) => console.warn('Bookings warning:', err));
+    };
+    const refreshPayments = () => {
+      listSupabasePayments(100)
+        .then((list) => { if (active) setPayments(list); })
+        .catch((err) => console.warn('Payments warning:', err));
+    };
+    const refreshDocs = () => {
+      listSupabaseDriverDocuments()
+        .then((list) => { if (active) setDriverDocuments(list); })
+        .catch((err) => console.warn('Driver docs warning:', err));
+    };
+    const refreshIncidents = () => {
+      listSupabaseIncidents(100)
+        .then((list) => { if (active) setIncidents(list); })
+        .catch((err) => console.warn('Incidents warning:', err));
+    };
+    const refreshUsers = () => {
+      listSupabaseUsers(100)
+        .then((list) => { if (active) setAllUsers(list); })
+        .catch((err) => console.warn('Users warning:', err));
+    };
+    const refreshAudit = () => {
+      listSupabaseAuditLogs(100)
+        .then((list) => { if (active) setAuditLogs(list); })
+        .catch((err) => console.warn('Audit logs warning:', err));
+    };
+
+    refreshRoutes();
+    refreshRanks();
+    refreshTaxis();
+    refreshConfig();
+    refreshBookings();
+    refreshPayments();
+    refreshDocs();
+    refreshIncidents();
+    refreshUsers();
+    refreshAudit();
+
+    const unsubs = [
+      unsubNotifs,
+      subscribeSupabaseTable('routes', refreshRoutes),
+      subscribeSupabaseTable('ranks', refreshRanks),
+      subscribeSupabaseTable('vehicles', refreshTaxis),
+      subscribeSupabaseTable('platform_config', refreshConfig),
+      subscribeSupabaseTable('bookings', refreshBookings),
+      subscribeSupabaseTable('payments', refreshPayments),
+      subscribeSupabaseTable('driver_documents', refreshDocs),
+      subscribeSupabaseTable('incidents', refreshIncidents),
+      subscribeSupabaseTable('profiles', refreshUsers),
+      subscribeSupabaseTable('audit_logs', refreshAudit),
+    ];
+
+    return () => {
+      active = false;
+      unsubs.forEach((fn) => fn());
+    };
   }, [authReady, uid, isAdmin]);
 
   const signInGoogle = useCallback(async () => {
-    await signInWithPopup(auth, googleAuthProvider);
-    setAuthModalOpen(false);
+    const redirectTo = typeof window !== 'undefined' ? window.location.origin : undefined;
+    await supabaseSignInWithGoogle(redirectTo);
   }, []);
 
   const signInEmail = useCallback(async (email: string, password: string) => {
-    await signInWithEmailAndPassword(auth, email.trim(), password);
+    await supabaseSignIn(email, password);
     setAuthModalOpen(false);
   }, []);
 
-  const startPhoneSignIn = useCallback(async (phoneE164: string, containerId: string) => {
-    const verifier = new RecaptchaVerifier(auth, containerId, { size: 'invisible' });
-    return signInWithPhoneNumber(auth, phoneE164, verifier);
+  const sendPasswordReset = useCallback(async (email: string) => {
+    if (!email.trim()) throw new Error('Enter your admin email address first.');
+    const redirectTo = typeof window !== 'undefined' ? window.location.origin : undefined;
+    await supabaseResetPassword(email, redirectTo);
   }, []);
 
   const logout = useCallback(async () => {
-    await signOut(auth);
+    await supabaseSignOut();
   }, []);
 
   const refreshProfile = useCallback(async () => {
-    if (!auth.currentUser) return;
-    await auth.currentUser.reload().catch(() => {});
-    await auth.currentUser.getIdToken(true).catch(() => {});
-    const snap = await getDoc(doc(db, 'users', auth.currentUser.uid));
-    if (snap.exists()) {
-      setUserProfile(snap.data() as UserProfile);
+    const refreshed = await supabaseRefreshUser();
+    if (!refreshed) return;
+    setAuthUser(refreshed);
+    const profile = await getSupabaseProfile(refreshed.uid);
+    if (profile) {
+      setUserProfile(profile);
+    } else {
+      await loadOperatorProfile(refreshed);
     }
-  }, []);
+  }, [loadOperatorProfile]);
 
   const seedNetworkData = useCallback(async () => {
-    if (!firebaseUser || !isAdmin) {
-      throw new Error('Administrator sign-in required.');
+    if (!authUser || !isAdmin) {
+      throw new Error('Sign in with an administrator account to initialize platform settings.');
     }
     setSeeding(true);
     try {
-      return await initializePlatformDefaults(
-        firebaseUser.uid,
-        firebaseUser.email || BOOTSTRAPPED_ADMIN_EMAIL
-      );
+      return await initializePlatformDefaults(authUser.uid, authUser.email || 'admin@drixgo.co.za');
     } finally {
       setSeeding(false);
     }
-  }, [firebaseUser, isAdmin]);
+  }, [authUser, isAdmin]);
 
   const value = useMemo<ControlContextValue>(
     () => ({
-      firebaseUser,
+      authUser,
       authReady,
       userProfile,
       isAdmin,
@@ -335,7 +367,7 @@ export function ControlProvider({ children }: { children: React.ReactNode }) {
       setAuthModalOpen,
       signInGoogle,
       signInEmail,
-      startPhoneSignIn,
+      sendPasswordReset,
       logout,
       refreshProfile,
       userLocation,
@@ -343,6 +375,7 @@ export function ControlProvider({ children }: { children: React.ReactNode }) {
       ranks,
       taxis,
       bookings,
+      payments,
       notifications,
       driverDocuments,
       incidents,
@@ -354,14 +387,14 @@ export function ControlProvider({ children }: { children: React.ReactNode }) {
       seedNetworkData,
     }),
     [
-      firebaseUser,
+      authUser,
       authReady,
       userProfile,
       isAdmin,
       authModalOpen,
       signInGoogle,
       signInEmail,
-      startPhoneSignIn,
+      sendPasswordReset,
       logout,
       refreshProfile,
       userLocation,
@@ -369,6 +402,7 @@ export function ControlProvider({ children }: { children: React.ReactNode }) {
       ranks,
       taxis,
       bookings,
+      payments,
       notifications,
       driverDocuments,
       incidents,

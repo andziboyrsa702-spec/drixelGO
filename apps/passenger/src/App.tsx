@@ -16,7 +16,7 @@ import { COLORS } from './theme';
 type TabKey = 'discover' | 'ranks' | 'trips';
 
 function PassengerShell() {
-  const { firebaseUser, userProfile, setAuthModalOpen, notifications } = usePassenger();
+  const { authUser, userProfile, setAuthModalOpen, notifications } = usePassenger();
 
   const [tab, setTab] = useState<TabKey>('discover');
   const [externalDestination, setExternalDestination] = useState<PlaceSuggestion | null>(null);
@@ -41,7 +41,7 @@ function PassengerShell() {
         </View>
 
         <View style={styles.headerActions}>
-          {firebaseUser && (
+          {authUser && (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'}
@@ -59,17 +59,17 @@ function PassengerShell() {
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={firebaseUser ? 'Open account' : 'Sign in'}
+            accessibilityLabel={authUser ? 'Open account' : 'Sign in'}
             onPress={() => setAuthModalOpen(true)}
-            style={firebaseUser ? styles.profileBtn : styles.signInPill}
+            style={authUser ? styles.profileBtn : styles.signInPill}
           >
             <Ionicons
               name="person"
               size={14}
-              color={firebaseUser ? COLORS.navy900 : COLORS.white}
+              color={authUser ? COLORS.navy900 : COLORS.white}
             />
-            <Text style={firebaseUser ? styles.profileBtnText : styles.signInPillText} numberOfLines={1}>
-              {firebaseUser
+            <Text style={authUser ? styles.profileBtnText : styles.signInPillText} numberOfLines={1}>
+              {authUser
                 ? userProfile?.displayName?.split(' ')[0] || 'Account'
                 : 'Sign In'}
             </Text>

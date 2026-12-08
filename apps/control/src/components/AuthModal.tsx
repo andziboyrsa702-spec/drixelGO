@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ShieldCheck, X } from 'lucide-react';
 import { updateUserPhoneAndName } from '@drixgo/shared';
 import { useControl } from '../context/ControlContext.tsx';
@@ -7,14 +7,15 @@ export function AuthModal() {
   const {
     authModalOpen,
     setAuthModalOpen,
-    firebaseUser,
+    authUser,
     userProfile,
     signInGoogle,
     signInEmail,
+    sendPasswordReset,
     refreshProfile,
   } = useControl();
 
-  const [tab, setTab] = useState<'email' | 'google'>('email');
+  const [tab, setTab] = useState<'email' | 'google' | 'reset'>('email');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [profileName, setProfileName] = useState(userProfile?.displayName || '');
@@ -23,11 +24,19 @@ export function AuthModal() {
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (userProfile) {
+      setProfileName(userProfile.displayName || '');
+      setProfilePhone(userProfile.phone || '+27 ');
+    }
+  }, [userProfile]);
+
   if (!authModalOpen) return null;
 
   const handleGoogle = async () => {
     setBusy(true);
     setError(null);
+    setInfo(null);
     try {
       await signInGoogle();
     } catch (err) {
@@ -41,6 +50,7 @@ export function AuthModal() {
     e.preventDefault();
     setBusy(true);
     setError(null);
+    setInfo(null);
     try {
       await signInEmail(email, password);
     } catch (err) {
@@ -50,15 +60,31 @@ export function AuthModal() {
     }
   };
 
-  const handleUpdateProfile = async (e: React.FormEvent) => {
+  const handlePasswordReset = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!firebaseUser) return;
     setBusy(true);
     setError(null);
+    setInfo(null);
+    try {
+      await sendPasswordReset(email);
+      setInfo('Password reset link sent. Check your inbox.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not send reset email.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleUpdateProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!authUser) return;
+    setBusy(true);
+    setError(null);
+    setInfo(null);
     try {
       await updateUserPhoneAndName(
-        firebaseUser.uid,
-        profileName || firebaseUser.displayName || 'Operator',
+        authUser.uid,
+        profileName || authUser.displayName || 'Operator',
         profilePhone
       );
       await refreshProfile();
@@ -82,7 +108,7 @@ export function AuthModal() {
         <div className="bg-zinc-900 text-white px-6 py-4 flex items-center justify-between">
           <div>
             <h2 className="text-base font-bold">
-              {firebaseUser ? 'Operator Account' : 'Sign in to DrixGO Control'}
+              {authUser ? 'Operator Account' : 'Sign in to DrixGO Control'}
             </h2>
             <p className="text-xs text-zinc-400">Fleet & Operations Console</p>
           </div>
@@ -97,12 +123,12 @@ export function AuthModal() {
         </div>
 
         <div className="p-6">
-          {firebaseUser ? (
+          {authUser ? (
             <form onSubmit={handleUpdateProfile} className="space-y-4">
               <div className="text-xs text-zinc-500">
                 Signed in as{' '}
                 <span className="font-semibold text-zinc-900">
-                  {firebaseUser.email || firebaseUser.phoneNumber}
+                  {authUser.email || authUser.phone}
                 </span>
               </div>
               <div>
@@ -157,9 +183,10 @@ export function AuthModal() {
                   onClick={() => {
                     setTab('email');
                     setError(null);
+                    setInfo(null);
                   }}
                   className={`h-9 rounded-md text-xs font-semibold ${
-                    tab === 'email' ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600'
+                    tab !== 'google' ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600'
                   }`}
                 >
                   Email & Password
@@ -169,6 +196,7 @@ export function AuthModal() {
                   onClick={() => {
                     setTab('google');
                     setError(null);
+                    setInfo(null);
                   }}
                   className={`h-9 rounded-md text-xs font-semibold ${
                     tab === 'google' ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600'
@@ -213,6 +241,54 @@ export function AuthModal() {
                   >
                     {busy ? 'Signing in...' : 'Sign In'}
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTab('reset');
+                      setError(null);
+                      setInfo(null);
+                    }}
+                    className="w-full text-center text-xs font-medium text-zinc-600 hover:text-zinc-900 pt-1"
+                  >
+                    Forgot password?
+                  </button>
+                </form>
+              ) : tab === 'reset' ? (
+                <form onSubmit={handlePasswordReset} className="space-y-3">
+                  <p className="text-xs text-zinc-600 leading-relaxed">
+                    Enter your administrator email address to receive a password reset link.
+                  </p>
+                  <div>
+                    <label className="block text-xs font-semibold text-zinc-700 mb-1">
+                      Admin Email
+                    </label>
+                    <input
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="admin@company.co.za"
+                      className="w-full h-10 px-3 rounded-lg border border-zinc-300 text-sm text-zinc-900"
+                      required
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="w-full h-11 rounded-lg bg-zinc-900 text-white font-semibold text-sm hover:bg-zinc-800 disabled:opacity-50"
+                  >
+                    {busy ? 'Sending...' : 'Send Password Reset Link'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTab('email');
+                      setError(null);
+                      setInfo(null);
+                    }}
+                    className="w-full text-center text-xs font-medium text-zinc-600 hover:text-zinc-900 pt-1"
+                  >
+                    Back to Sign In
+                  </button>
                 </form>
               ) : (
                 <div className="space-y-3">
@@ -234,6 +310,11 @@ export function AuthModal() {
               {error && (
                 <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-3 leading-relaxed">
                   {error}
+                </div>
+              )}
+              {info && (
+                <div className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg p-3 leading-relaxed">
+                  {info}
                 </div>
               )}
             </div>

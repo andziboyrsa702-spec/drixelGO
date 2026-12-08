@@ -40,3 +40,11 @@ test('supabase.ts uses static process.env.EXPO_PUBLIC_* references for Expo and 
   assert.match(src, /process\.env\.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY/);
   assert.doesNotMatch(src, /process\??\.env\??\[/);
 });
+
+
+test('supabaseStorage.ts provides React Native FileReader fallback instead of unguarded blob.arrayBuffer()', () => {
+  const src = fs.readFileSync(path.join(process.cwd(), 'packages/shared/src/supabaseStorage.ts'), 'utf8');
+  assert.match(src, /typeof maybeModern\.arrayBuffer === 'function'/);
+  assert.match(src, /reader\.readAsDataURL\(blob\)/);
+  assert.match(src, /decodeBase64ToUint8Array/);
+});

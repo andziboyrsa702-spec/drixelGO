@@ -32,3 +32,11 @@ test('No client context uses hardcoded admin emails or client-side admin elevati
     assert.doesNotMatch(src, /isAdminUser/, `${rel} must not pass client-side isAdminUser`);
   }
 });
+
+
+test('supabase.ts uses static process.env.EXPO_PUBLIC_* references for Expo and Vite inlining', () => {
+  const src = fs.readFileSync(path.join(process.cwd(), 'packages/shared/src/supabase.ts'), 'utf8');
+  assert.match(src, /process\.env\.EXPO_PUBLIC_SUPABASE_URL/);
+  assert.match(src, /process\.env\.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY/);
+  assert.doesNotMatch(src, /process\??\.env\??\[/);
+});

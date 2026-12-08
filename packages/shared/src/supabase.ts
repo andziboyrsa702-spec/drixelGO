@@ -1,33 +1,23 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
 
-declare const process: { env?: Record<string, string | undefined> } | undefined;
-
-function readEnv(key: string): string | undefined {
-  try {
-    if (typeof process !== 'undefined' && process?.env?.[key]) {
-      return process.env[key];
-    }
-  } catch {
-    // ignore in strict browser environments
-  }
-  
-  return undefined;
-}
+declare const process: { env: Record<string, string | undefined> };
 
 const isBrowserDom =
   typeof globalThis !== 'undefined' &&
   typeof (globalThis as { window?: unknown; document?: unknown }).window !== 'undefined' &&
   typeof (globalThis as { document?: unknown }).document !== 'undefined';
 
+// IMPORTANT: Expo (Metro/Babel) and Vite `define` ONLY inline static literal
+// `process.env.EXPO_PUBLIC_*` member expressions. Do NOT wrap these in a
+// dynamic bracket lookup, or they will evaluate to undefined
+// inside compiled Android/iOS and web bundles.
 const supabaseUrl =
-  readEnv('EXPO_PUBLIC_SUPABASE_URL') ||
-  readEnv('VITE_SUPABASE_URL') ||
+  process.env.EXPO_PUBLIC_SUPABASE_URL ||
   'https://mqjaadtyxslvwyqkoqrs.supabase.co';
 
 const supabasePublishableKey =
-  readEnv('EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY') ||
-  readEnv('VITE_SUPABASE_PUBLISHABLE_KEY') ||
+  process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
   '';
 
 if (!supabaseUrl || !supabasePublishableKey) {
@@ -70,7 +60,11 @@ export const supabase = createClient(
 );
 
 export function isSupabaseConfigured(): boolean {
-  return Boolean(supabaseUrl && supabasePublishableKey && supabasePublishableKey !== 'missing-publishable-key');
+  return Boolean(
+    supabaseUrl &&
+      supabasePublishableKey &&
+      supabasePublishableKey !== 'missing-publishable-key'
+  );
 }
 
 export function getSupabaseUrl(): string {

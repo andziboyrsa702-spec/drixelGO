@@ -143,6 +143,18 @@ service cloud.firestore {
       return data.keys().hasAny(['reservedSeats']) ? data.reservedSeats : 0;
     }
 
+    // Optional four-angle vehicle photos; URLs remain bounded and unknown keys are rejected.
+    function isValidVehiclePhotos(data) {
+      return !data.keys().hasAny(['vehiclePhotos']) || (
+        data.vehiclePhotos is map
+        && data.vehiclePhotos.keys().hasOnly(['front', 'back', 'interior', 'plate'])
+        && (!data.vehiclePhotos.keys().hasAny(['front']) || isStringBounded(data.vehiclePhotos.front, 0, 1000))
+        && (!data.vehiclePhotos.keys().hasAny(['back']) || isStringBounded(data.vehiclePhotos.back, 0, 1000))
+        && (!data.vehiclePhotos.keys().hasAny(['interior']) || isStringBounded(data.vehiclePhotos.interior, 0, 1000))
+        && (!data.vehiclePhotos.keys().hasAny(['plate']) || isStringBounded(data.vehiclePhotos.plate, 0, 1000))
+      );
+    }
+
     function isValidTaxi(data) {
       return data.keys().hasAll([
           'id', 'driverUid', 'driverName', 'driverAvatar', 'driverRating',
@@ -159,7 +171,7 @@ service cloud.firestore {
           'isOnline', 'acceptingRequests', 'verificationStatus',
           'routeId', 'routeName', 'destinationName', 'fareZar',
           'lat', 'lng', 'heading', 'currentRankId', 'createdAt', 'updatedAt',
-          'reservedSeats', 'lastSeatMutationBookingId', 'vehiclePhotoUrl', 'operatorUid', 'operatorName'
+          'reservedSeats', 'lastSeatMutationBookingId', 'vehiclePhotoUrl', 'vehiclePhotos', 'operatorUid', 'operatorName'
         ])
         && isValidId(data.id)
         && isValidId(data.driverUid)
@@ -169,9 +181,10 @@ service cloud.firestore {
         && isStringBounded(data.registrationPlate, 4, 20)
         && isStringBounded(data.vehicleModel, 3, 80)
         && (!data.keys().hasAny(['vehiclePhotoUrl']) || isStringBounded(data.vehiclePhotoUrl, 0, 1000))
+        && isValidVehiclePhotos(data)
         && (!data.keys().hasAny(['operatorUid']) || data.operatorUid == '' || isValidId(data.operatorUid))
         && (!data.keys().hasAny(['operatorName']) || isStringBounded(data.operatorName, 0, 80))
-        && data.vehicleYear is number && data.vehicleYear >= 2000 && data.vehicleYear <= 2030
+        && data.vehicleYear is number && data.vehicleYear >= 1980 && data.vehicleYear <= 2030
         && data.capacity is number && data.capacity >= 4 && data.capacity <= 30
         && data.occupiedSeats is number && data.occupiedSeats >= 0 && data.occupiedSeats <= data.capacity
         && taxiReservedSeats(data) is number
@@ -506,7 +519,7 @@ service cloud.firestore {
               'capacity', 'occupiedSeats', 'reservedSeats', 'availableSeats', 'occupancyStatus',
               'driverAvatar', 'isOnline', 'acceptingRequests', 'routeId', 'routeName',
               'destinationName', 'fareZar', 'lat', 'lng', 'heading',
-              'currentRankId', 'lastSeatMutationBookingId', 'vehiclePhotoUrl', 'updatedAt'
+              'currentRankId', 'lastSeatMutationBookingId', 'vehiclePhotoUrl', 'vehiclePhotos', 'updatedAt'
             ])
           )
           || (

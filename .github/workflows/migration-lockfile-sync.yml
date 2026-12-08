@@ -1,0 +1,48 @@
+name: Sync migration branch npm lockfiles
+
+on:
+  push:
+    branches:
+      - "migration/**"
+    paths:
+      - "package.json"
+      - "apps/**/package.json"
+      - "packages/**/package.json"
+      - "functions/package.json"
+      - ".github/workflows/migration-lockfile-sync.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: drixgo-migration-lockfile-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout migration branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Resolve and lock workspace dependencies
+        run: |
+          npm install --package-lock-only --ignore-scripts
+          npm --prefix functions install --package-lock-only --ignore-scripts
+      - name: Commit generated lockfiles
+        run: |
+          git add package-lock.json functions/package-lock.json
+          if git diff --cached --quiet; then
+            echo "Lockfiles already synchronized."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore: synchronize migration branch lockfiles"
+          git push origin HEAD:${{ github.ref_name }}

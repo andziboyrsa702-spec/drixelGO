@@ -15,3 +15,4 @@ export * from './supabaseVehicles.ts';
 export * from './supabaseBookings.ts';
 export * from './supabaseBookingLifecycle.ts';
 export * from './supabasePayments.ts';
+export * from './supabaseData.ts';

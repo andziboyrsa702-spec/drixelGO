@@ -22,10 +22,10 @@ const BOOKING_STEPS = [
 ] as const;
 
 export function TripsScreen() {
-  const { firebaseUser, bookings, taxis, userLocation, gpsLive, setAuthModalOpen } = usePassenger();
+  const { authUser, bookings, taxis, userLocation, gpsLive, setAuthModalOpen } = usePassenger();
   const [checkoutBookingId, setCheckoutBookingId] = useState<string | null>(null);
 
-  if (!firebaseUser) {
+  if (!authUser) {
     return (
       <View style={styles.authGate}>
         <Ionicons name="receipt-outline" size={40} color={COLORS.navy900} />

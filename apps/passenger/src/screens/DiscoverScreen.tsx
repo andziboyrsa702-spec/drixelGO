@@ -44,7 +44,7 @@ export function DiscoverScreen({
   onOpenSos,
 }: DiscoverScreenProps) {
   const {
-    firebaseUser,
+    authUser,
     userProfile,
     setAuthModalOpen,
     userLocation,
@@ -293,7 +293,7 @@ export function DiscoverScreen({
       );
       return;
     }
-    if (!firebaseUser) {
+    if (!authUser) {
       setAuthModalOpen(true);
       return;
     }
@@ -307,8 +307,8 @@ export function DiscoverScreen({
     setBookingBusy(true);
     try {
       const booking = await requestTaxiSeat({
-        passengerUid: firebaseUser.uid,
-        passengerName: userProfile?.displayName || firebaseUser.displayName || 'Passenger',
+        passengerUid: authUser.uid,
+        passengerName: userProfile?.displayName || authUser.displayName || 'Passenger',
         taxiId: taxi.id,
         pickupAddress: pickup.label,
         pickupLat: pickup.lat,

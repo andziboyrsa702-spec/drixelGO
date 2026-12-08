@@ -27,9 +27,8 @@ import {
   adminDeleteTaxi,
   adminMigrateSeatReservations,
   adminAssignTaxiToOperator,
-  adminMigrateLegacyDriverDocuments,
-  adminPurgeLegacyDemoData,
   adminReviewDriverDocument,
+  createSupabaseKycSignedUrl,
   adminSavePlatformConfig,
   adminSaveRank,
   adminSaveRoute,
@@ -39,6 +38,7 @@ import {
   formatTimestamp,
   formatZar,
   getOccupancyMeta,
+  timestampToMillis,
 } from '@drixgo/shared';
 import { LiveTaxiMap } from './LiveTaxiMap.tsx';
 
@@ -53,7 +53,7 @@ type AdminSection =
 
 export function AdminControl() {
   const {
-    firebaseUser,
+    authUser,
     isAdmin,
     setAuthModalOpen,
     userLocation,
@@ -61,6 +61,7 @@ export function AdminControl() {
     ranks,
     taxis,
     bookings,
+    payments,
     driverDocuments,
     incidents,
     allUsers,
@@ -209,7 +210,7 @@ export function AdminControl() {
     URL.revokeObjectURL(url);
   };
 
-  if (!firebaseUser) {
+  if (!authUser) {
     return (
       <div className="flex-1 flex items-center justify-center p-6 bg-[#F4F6FA]">
         <div className="max-w-md w-full bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-4">
@@ -241,7 +242,7 @@ export function AdminControl() {
             Administrator Access Required
           </h1>
           <p className="text-xs text-slate-600 leading-relaxed">
-            Your signed-in account ({firebaseUser.email || firebaseUser.phoneNumber}) has standard commuter/driver permissions. Contact DrixGO Operations to be added to the Control administrators registry.
+            Your signed-in account ({authUser.email || authUser.phone}) has standard commuter/driver permissions. Contact DrixGO Operations to be added to the Control administrators registry.
           </p>
         </div>
       </div>
@@ -258,8 +259,8 @@ export function AdminControl() {
     { id: 'settings', label: 'Fares & Rules', icon: <Settings className="w-4 h-4" /> },
   ];
 
-  const actorUid = firebaseUser.uid;
-  const actorEmail = firebaseUser.email || '';
+  const actorUid = authUser.uid;
+  const actorEmail = authUser.email || '';
 
   return (
     <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden bg-[#F4F6FA]">
@@ -302,22 +303,6 @@ export function AdminControl() {
         <div className="mt-auto p-3.5 border-t border-white/10 hidden lg:block space-y-2">
           <button
             type="button"
-            disabled={busy !== null}
-            onClick={() =>
-              void runAdminTask(
-                'purge_demo',
-                async () => {
-                  await adminPurgeLegacyDemoData(actorUid, actorEmail);
-                },
-                'Cleared all old hardcoded demo vehicles, routes, and ranks from Firestore.'
-              )
-            }
-            className="w-full h-9 rounded-lg bg-red-600/20 hover:bg-red-600/30 border border-red-400/30 text-xs font-semibold text-red-200 flex items-center justify-center gap-2 transition-colors"
-          >
-            Clear Old Demo Data
-          </button>
-          <button
-            type="button"
             disabled={seeding}
             onClick={() =>
               void runAdminTask(
@@ -325,7 +310,7 @@ export function AdminControl() {
                 async () => {
                   await seedNetworkData();
                 },
-                'Default platform settings saved to Firestore.'
+                'Default platform settings saved to Supabase.'
               )
             }
             className="w-full h-10 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-white flex items-center justify-center gap-2 transition-colors"
@@ -629,7 +614,7 @@ export function AdminControl() {
                                   void runAdminTask(
                                     `delete_${t.id}`,
                                     () => adminDeleteTaxi(t.id, actorUid, actorEmail),
-                                    `${t.registrationPlate} deleted from Firestore.`
+                                    `${t.registrationPlate} deleted from Supabase.`
                                   )
                                 }
                                 className="px-2.5 py-1.5 rounded-lg bg-red-600 text-white font-semibold hover:bg-red-700"
@@ -652,21 +637,6 @@ export function AdminControl() {
                 <h2 className="font-display text-base font-bold text-zinc-900">
                   Driver Licences & Operating Permits ({driverDocuments.length})
                 </h2>
-                <button
-                  type="button"
-                  disabled={busy === 'migrate_kyc'}
-                  onClick={() => {
-                    if (!window.confirm('Migrate legacy driver documents to taxi-linked records? This will not approve expired documents.')) return;
-                    void runAdminTask(
-                      'migrate_kyc',
-                      async () => { await adminMigrateLegacyDriverDocuments(actorUid, actorEmail); },
-                      'Legacy KYC migration completed. Review the expiry status of migrated records before approving vehicles.'
-                    );
-                  }}
-                  className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 whitespace-nowrap"
-                >
-                  {busy === 'migrate_kyc' ? 'Migrating…' : 'Migrate legacy KYC'}
-                </button>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
@@ -696,22 +666,47 @@ export function AdminControl() {
                           <div className={`mt-1 text-[10px] font-semibold ${
                             !d.licenceExpiryAt
                               ? 'text-amber-700'
-                              : d.licenceExpiryAt.toMillis() >= Date.now()
+                              : timestampToMillis(d.licenceExpiryAt) >= Date.now()
                                 ? 'text-emerald-700'
                                 : 'text-red-700'
                           }`}>
                             {!d.licenceExpiryAt
                               ? 'Re-submission required'
-                              : d.licenceExpiryAt.toMillis() >= Date.now()
+                              : timestampToMillis(d.licenceExpiryAt) >= Date.now()
                                 ? 'Valid'
                                 : 'Expired'}
                           </div>
                         </td>
-                        <td className="py-3 px-4 capitalize font-semibold">{d.reviewStatus}</td>
+                        <td className="py-3 px-4 capitalize font-semibold">
+                          <div>{d.reviewStatus}</div>
+                          {d.privateDocumentPaths && d.privateDocumentPaths.length > 0 && (
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              {d.privateDocumentPaths.map((docPath, idx) => (
+                                <button
+                                  key={docPath}
+                                  type="button"
+                                  onClick={() =>
+                                    void runAdminTask(
+                                      `kyc_view_${d.id}_${idx}`,
+                                      async () => {
+                                        const signedUrl = await createSupabaseKycSignedUrl(docPath, 300);
+                                        window.open(signedUrl, '_blank', 'noopener,noreferrer');
+                                      },
+                                      'Opened time-limited signed URL for private KYC document.'
+                                    )
+                                  }
+                                  className="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-[10px] font-semibold text-zinc-800"
+                                >
+                                  View Doc {idx + 1}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </td>
                         <td className="py-3 px-4 text-right space-x-1.5">
                           <button
                             type="button"
-                            disabled={!d.licenceExpiryAt || d.licenceExpiryAt.toMillis() < Date.now()}
+                            disabled={!d.licenceExpiryAt || timestampToMillis(d.licenceExpiryAt) < Date.now()}
                             title={!d.licenceExpiryAt ? 'This legacy record must be re-submitted with a verifiable expiry date.' : undefined}
                             onClick={() =>
                               void runAdminTask(
@@ -1113,6 +1108,58 @@ export function AdminControl() {
                           <div className="text-[11px] text-emerald-700">
                             Fee {formatZar(b.platformFeeZar)}
                           </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="border-t border-slate-200 px-5 py-4 bg-slate-50/50">
+              <h3 className="font-display text-sm font-bold text-zinc-900">
+                Online Payment Records ({payments.length})
+              </h3>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 border-y border-slate-200 text-slate-600">
+                  <tr>
+                    <th className="py-2.5 px-4 font-semibold">Time</th>
+                    <th className="py-2.5 px-4 font-semibold">Payment ID</th>
+                    <th className="py-2.5 px-4 font-semibold">Booking</th>
+                    <th className="py-2.5 px-4 font-semibold">Provider Ref</th>
+                    <th className="py-2.5 px-4 font-semibold">Status</th>
+                    <th className="py-2.5 px-4 font-semibold text-right">Amount</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {payments.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-6 text-center text-slate-500">
+                        No online PayFast payment records yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    payments.map((p) => (
+                      <tr key={p.id} className="hover:bg-slate-50">
+                        <td className="py-2.5 px-4 font-mono text-[11px] text-slate-500 whitespace-nowrap">
+                          {formatTimestamp(p.createdAt)}
+                        </td>
+                        <td className="py-2.5 px-4 font-mono text-[11px] text-zinc-900">
+                          {p.id.slice(0, 12)}…
+                        </td>
+                        <td className="py-2.5 px-4 font-mono text-[11px] text-slate-600">
+                          {p.bookingId}
+                        </td>
+                        <td className="py-2.5 px-4 font-mono text-[11px] text-slate-600">
+                          {p.providerReference || '—'}
+                        </td>
+                        <td className="py-2.5 px-4 capitalize font-semibold text-zinc-900">
+                          {p.status}
+                        </td>
+                        <td className="py-2.5 px-4 text-right font-mono font-bold text-zinc-900">
+                          {formatZar(p.amountZar)}
                         </td>
                       </tr>
                     ))

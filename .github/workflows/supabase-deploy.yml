@@ -1,0 +1,60 @@
+name: Deploy Supabase Backend
+
+on:
+  workflow_dispatch:
+    inputs:
+      deploy_migrations:
+        description: "Push pending SQL migrations to Supabase (mqjaadtyxslvwyqkoqrs)"
+        required: true
+        default: true
+        type: boolean
+      deploy_functions:
+        description: "Deploy all Supabase Edge Functions"
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy Supabase migrations and Edge Functions
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Link hosted Supabase project
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: |
+          set -euo pipefail
+          supabase link --project-ref mqjaadtyxslvwyqkoqrs
+          supabase migration list
+
+      - name: Push database migrations
+        if: ${{ inputs.deploy_migrations }}
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: |
+          set -euo pipefail
+          supabase db push
+
+      - name: Deploy Edge Functions
+        if: ${{ inputs.deploy_functions }}
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          supabase functions deploy create-payfast-checkout
+          supabase functions deploy payfast-itn --no-verify-jwt
+          supabase functions deploy deliver-push --no-verify-jwt
+          supabase functions deploy reconcile-push-receipts --no-verify-jwt

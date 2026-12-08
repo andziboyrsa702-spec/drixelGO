@@ -7,7 +7,6 @@ on:
       - "package.json"
       - "apps/**/package.json"
       - "packages/**/package.json"
-      - "functions/package.json"
       - ".github/workflows/lockfile-sync.yml"
 
 permissions:
@@ -31,18 +30,16 @@ jobs:
         with:
           node-version: 20
       - name: Resolve and lock workspace dependencies
-        run: |
-          npm install --package-lock-only --ignore-scripts
-          npm --prefix functions install --package-lock-only --ignore-scripts
+        run: npm install --package-lock-only --ignore-scripts
       - name: Commit generated lockfile
         run: |
-          git add package-lock.json functions/package-lock.json
+          git add package-lock.json
           if git diff --cached --quiet; then
-            echo "Lockfiles already synchronized."
+            echo "Lockfile already synchronized."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "chore: synchronize npm workspace and Functions lockfiles"
+          git commit -m "chore: synchronize npm workspace lockfile"
           git pull --rebase origin main
           git push origin HEAD:main

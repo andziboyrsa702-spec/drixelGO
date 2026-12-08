@@ -1,42 +1,49 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import * as Location from 'expo-location';
-import { registerDrixgoPushToken } from '../pushNotifications';
+import { registerDrixgoPushToken, unregisterDrixgoPushToken } from '../pushNotifications';
 import {
-  createUserWithEmailAndPassword,
-  onAuthStateChanged,
-  sendEmailVerification,
-  signInWithEmailAndPassword,
-  signOut,
-  updateProfile,
-  User,
-} from 'firebase/auth';
-import { collection, doc, getDoc, limit, onSnapshot, query, where } from 'firebase/firestore';
-import {
-  db,
   DEFAULT_MAP_CENTER,
   DEFAULT_PLATFORM_CONFIG,
   DetectedTransitHub,
   detectNearbyTransitHubs,
+  DrixAuthUser,
   ensureUserProfile,
+  getSupabasePlatformConfig,
+  getSupabaseProfile,
+  getSupabaseSession,
+  isSupabaseConfigured,
+  listSupabaseBookings,
+  listSupabaseNotifications,
+  listSupabaseRanks,
+  listSupabaseVehicles,
+  onSupabaseAuthStateChange,
   PlatformConfig,
   reverseGeocodePoint,
   SeatBooking,
+  subscribeSupabaseTable,
+  supabaseRefreshUser,
+  supabaseResendVerification,
+  supabaseResetPassword,
+  supabaseSignIn,
+  supabaseSignOut,
+  supabaseSignUp,
   TaxiRank,
   TaxiVehicle,
+  toDrixAuthUser,
   UserNotification,
   UserProfile,
 } from '@drixgo/shared';
-import { passengerAuth } from '../firebase';
 
 interface PassengerContextValue {
-  firebaseUser: User | null;
+  authUser: DrixAuthUser | null;
   authReady: boolean;
   userProfile: UserProfile | null;
   authModalOpen: boolean;
   setAuthModalOpen: (open: boolean) => void;
   signInEmail: (email: string, password: string) => Promise<void>;
-  signUpEmail: (name: string, phone: string, email: string, password: string) => Promise<void>;
+  signUpEmail: (name: string, phone: string, email: string, password: string) => Promise<{ needsEmailVerification: boolean }>;
   resendVerification: () => Promise<void>;
+  sendPasswordReset: (email: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
 
@@ -60,24 +67,18 @@ interface PassengerContextValue {
 const PassengerContext = createContext<PassengerContextValue | null>(null);
 
 export function PassengerProvider({ children }: { children: React.ReactNode }) {
-  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [authUser, setAuthUser] = useState<DrixAuthUser | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
-
-  useEffect(() => {
-    if (!firebaseUser) return;
-    registerDrixgoPushToken(firebaseUser.uid).catch((error) => {
-      console.warn('Passenger push registration unavailable:', error);
-    });
-  }, [firebaseUser?.uid]);
+  const pushTokenRef = useRef<string | null>(null);
 
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number }>(DEFAULT_MAP_CENTER);
   const [locationLabel, setLocationLabel] = useState('Current Location');
   const [gpsLive, setGpsLive] = useState(false);
   const [gpsError, setGpsError] = useState<string | null>(null);
 
-  const [firestoreRanks, setFirestoreRanks] = useState<TaxiRank[]>([]);
+  const [savedRanks, setSavedRanks] = useState<TaxiRank[]>([]);
   const [osmHubs, setOsmHubs] = useState<DetectedTransitHub[]>([]);
   const [hubsLoading, setHubsLoading] = useState(false);
 
@@ -87,15 +88,13 @@ export function PassengerProvider({ children }: { children: React.ReactNode }) {
   const [platformConfig, setPlatformConfig] = useState<PlatformConfig>(DEFAULT_PLATFORM_CONFIG);
   const [dataLoading, setDataLoading] = useState(true);
 
-  const loadUserProfile = useCallback(async (u: User) => {
+  const loadUserProfile = useCallback(async (u: DrixAuthUser) => {
     try {
       const profile = await ensureUserProfile({
         uid: u.uid,
-        displayName: u.displayName || u.phoneNumber || 'Commuter',
+        displayName: u.displayName || u.phone || 'Commuter',
         email: u.email || '',
-        phone: u.phoneNumber || '+27 ',
-        avatarUrl: u.photoURL || '',
-        defaultRole: 'passenger',
+        phone: u.phone || '',
       });
       setUserProfile(profile);
     } catch (err) {
@@ -104,17 +103,58 @@ export function PassengerProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(passengerAuth, async (u) => {
-      setFirebaseUser(u);
-      if (u) {
-        await loadUserProfile(u);
+    if (!isSupabaseConfigured()) {
+      setAuthReady(true);
+      setDataLoading(false);
+      return;
+    }
+
+    let mounted = true;
+
+    getSupabaseSession()
+      .then(async (session) => {
+        if (!mounted) return;
+        const user = toDrixAuthUser(session?.user ?? null);
+        setAuthUser(user);
+        if (user) {
+          await loadUserProfile(user);
+        } else {
+          setUserProfile(null);
+        }
+        setAuthReady(true);
+      })
+      .catch((err) => {
+        console.warn('Initial passenger session check failed:', err);
+        if (mounted) setAuthReady(true);
+      });
+
+    const { data: { subscription } } = onSupabaseAuthStateChange((_event, session) => {
+      const user = toDrixAuthUser(session?.user ?? null);
+      setAuthUser(user);
+      if (user) {
+        void loadUserProfile(user);
       } else {
         setUserProfile(null);
       }
       setAuthReady(true);
     });
-    return unsub;
+
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
   }, [loadUserProfile]);
+
+  useEffect(() => {
+    if (!authUser?.uid) return;
+    registerDrixgoPushToken()
+      .then((token) => {
+        if (token) pushTokenRef.current = token;
+      })
+      .catch((error) => {
+        console.warn('Passenger push registration unavailable:', error);
+      });
+  }, [authUser?.uid]);
 
   const loadHubsForCoords = useCallback(async (coords: { lat: number; lng: number }) => {
     setHubsLoading(true);
@@ -142,7 +182,6 @@ export function PassengerProvider({ children }: { children: React.ReactNode }) {
       setUserLocation(coords);
       setGpsLive(true);
 
-      // Reverse geocode actual street/suburb & auto-detect real nearby taxi ranks/bus stations
       void (async () => {
         try {
           const places = await Location.reverseGeocodeAsync({
@@ -183,144 +222,168 @@ export function PassengerProvider({ children }: { children: React.ReactNode }) {
     await loadHubsForCoords(userLocation);
   }, [loadHubsForCoords, userLocation]);
 
-  // Real-time Firestore approved taxis, custom ranks, platformConfig
+  const uid = authUser?.uid ?? null;
+
+  // Realtime Supabase subscriptions for authenticated passenger
   useEffect(() => {
     if (!authReady) return;
+    if (!uid || !isSupabaseConfigured()) {
+      setSavedRanks([]);
+      setTaxis([]);
+      setBookings([]);
+      setNotifications([]);
+      setPlatformConfig(DEFAULT_PLATFORM_CONFIG);
+      setDataLoading(false);
+      return;
+    }
 
-    const unsubRanks = onSnapshot(
-      query(collection(db, 'ranks'), where('active', '==', true), limit(100)),
-      (snap) => setFirestoreRanks(snap.docs.map((d) => d.data() as TaxiRank)),
-      (err) => console.warn('Ranks listener warning:', err.message)
-    );
+    let active = true;
+    setDataLoading(true);
 
-    const unsubTaxis = onSnapshot(
-      query(collection(db, 'taxis'), where('verificationStatus', '==', 'approved'), limit(100)),
-      (snap) => {
-        setTaxis(snap.docs.map((d) => d.data() as TaxiVehicle));
-        setDataLoading(false);
-      },
-      (err) => {
-        setDataLoading(false);
-        console.warn('Taxis listener warning:', err.message);
-      }
-    );
+    const refreshRanks = () => {
+      listSupabaseRanks(true)
+        .then((list) => {
+          if (active) setSavedRanks(list);
+        })
+        .catch((err) => console.warn('Ranks fetch warning:', err));
+    };
 
-    const unsubConfig = onSnapshot(
-      doc(db, 'platformConfig', 'default'),
-      (snap) => {
-        if (snap.exists()) setPlatformConfig(snap.data() as PlatformConfig);
-      },
-      (err) => console.warn('Platform config warning:', err.message)
-    );
+    const refreshTaxis = () => {
+      listSupabaseVehicles({ approvedOnly: true })
+        .then((list) => {
+          if (active) {
+            setTaxis(list);
+            setDataLoading(false);
+          }
+        })
+        .catch((err) => {
+          if (active) setDataLoading(false);
+          console.warn('Taxis fetch warning:', err);
+        });
+    };
+
+    const refreshConfig = () => {
+      getSupabasePlatformConfig()
+        .then((cfg) => {
+          if (active && cfg) setPlatformConfig(cfg);
+        })
+        .catch((err) => console.warn('Platform config warning:', err));
+    };
+
+    const refreshBookings = () => {
+      listSupabaseBookings({ passengerUid: uid, limit: 50 })
+        .then((list) => {
+          if (active) setBookings(list);
+        })
+        .catch((err) => console.warn('Bookings fetch warning:', err));
+    };
+
+    const refreshNotifications = () => {
+      listSupabaseNotifications(uid, 30)
+        .then((list) => {
+          if (active) setNotifications(list);
+        })
+        .catch((err) => console.warn('Notifications fetch warning:', err));
+    };
+
+    refreshRanks();
+    refreshTaxis();
+    refreshConfig();
+    refreshBookings();
+    refreshNotifications();
+
+    const unsubRanks = subscribeSupabaseTable('ranks', refreshRanks);
+    const unsubTaxis = subscribeSupabaseTable('vehicles', refreshTaxis);
+    const unsubConfig = subscribeSupabaseTable('platform_config', refreshConfig);
+    const unsubBookings = subscribeSupabaseTable('bookings', refreshBookings, {
+      column: 'passenger_uid',
+      value: uid,
+    });
+    const unsubNotifs = subscribeSupabaseTable('notifications', refreshNotifications, {
+      column: 'recipient_uid',
+      value: uid,
+    });
 
     return () => {
+      active = false;
       unsubRanks();
       unsubTaxis();
       unsubConfig();
+      unsubBookings();
+      unsubNotifs();
     };
-  }, [authReady]);
+  }, [authReady, uid]);
 
-  // Merge auto-detected OSM taxi ranks / bus stations + any operator-added Firestore ranks
+  // Merge auto-detected OSM taxi ranks / bus stations + operator-managed Supabase ranks
   const detectedHubs = useMemo<DetectedTransitHub[]>(() => {
-    const customHubs: DetectedTransitHub[] = firestoreRanks.map((r) => ({
+    const customHubs: DetectedTransitHub[] = savedRanks.map((r) => ({
       id: r.id,
       name: r.name,
       kind: 'taxi_rank',
       address: `${r.address}${r.city ? `, ${r.city}` : ''}`,
       lat: r.lat,
       lng: r.lng,
-      source: 'firestore',
+      source: 'database',
     }));
     return [...customHubs, ...osmHubs];
-  }, [firestoreRanks, osmHubs]);
-
-  const uid = firebaseUser?.uid ?? null;
-  useEffect(() => {
-    if (!authReady || !uid) {
-      setBookings([]);
-      setNotifications([]);
-      return;
-    }
-
-    const unsubBookings = onSnapshot(
-      query(collection(db, 'bookings'), where('passengerUid', '==', uid), limit(50)),
-      (snap) => {
-        const list = snap.docs
-          .map((d) => d.data() as SeatBooking)
-          .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
-        setBookings(list);
-      },
-      (err) => console.warn('Bookings listener warning:', err.message)
-    );
-
-    const unsubNotifs = onSnapshot(
-      query(collection(db, 'notifications'), where('recipientUid', '==', uid), limit(30)),
-      (snap) => {
-        const list = snap.docs
-          .map((d) => d.data() as UserNotification)
-          .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
-        setNotifications(list);
-      },
-      (err) => console.warn('Notifications listener warning:', err.message)
-    );
-
-    return () => {
-      unsubBookings();
-      unsubNotifs();
-    };
-  }, [authReady, uid]);
+  }, [savedRanks, osmHubs]);
 
   const signInEmail = useCallback(async (email: string, password: string) => {
-    const cred = await signInWithEmailAndPassword(passengerAuth, email.trim(), password);
-    await cred.user.getIdToken(true).catch(() => {});
+    await supabaseSignIn(email, password);
     setAuthModalOpen(false);
   }, []);
 
   const signUpEmail = useCallback(
     async (name: string, phone: string, email: string, password: string) => {
-      const cred = await createUserWithEmailAndPassword(passengerAuth, email.trim(), password);
-      await updateProfile(cred.user, { displayName: name.trim() });
-      await cred.user.getIdToken(true).catch(() => {});
-      await sendEmailVerification(cred.user).catch(() => {});
-      try {
-        const profile = await ensureUserProfile({
-          uid: cred.user.uid,
-          displayName: name.trim(),
-          email: email.trim(),
-          phone: phone.trim(),
-          defaultRole: 'passenger',
-        });
-        setUserProfile(profile);
-      } catch (err) {
-        console.warn('Deferred passenger profile write:', err);
+      const data = await supabaseSignUp(email, password, name, phone);
+      const needsEmailVerification = !data.session;
+      if (data.session && data.user) {
+        try {
+          const profile = await ensureUserProfile({
+            uid: data.user.id,
+            displayName: name.trim(),
+            email: email.trim().toLowerCase(),
+            phone: phone.trim(),
+          });
+          setUserProfile(profile);
+        } catch (err) {
+          console.warn('Deferred passenger profile sync:', err);
+        }
+        setAuthModalOpen(false);
       }
-      setAuthModalOpen(false);
+      return { needsEmailVerification };
     },
     []
   );
 
   const resendVerification = useCallback(async () => {
-    if (passengerAuth.currentUser) {
-      await sendEmailVerification(passengerAuth.currentUser);
-    }
+    if (!authUser?.email) throw new Error('No email address on this account.');
+    await supabaseResendVerification(authUser.email);
+  }, [authUser?.email]);
+
+  const sendPasswordReset = useCallback(async (email: string) => {
+    if (!email.trim()) throw new Error('Enter your email address first.');
+    await supabaseResetPassword(email);
   }, []);
 
   const logout = useCallback(async () => {
-    await signOut(passengerAuth);
+    if (pushTokenRef.current) {
+      await unregisterDrixgoPushToken(pushTokenRef.current).catch(() => {});
+      pushTokenRef.current = null;
+    }
+    await supabaseSignOut();
   }, []);
 
   const refreshProfile = useCallback(async () => {
-    const u = passengerAuth.currentUser;
-    if (!u) return;
-    await u.reload().catch(() => {});
-    await u.getIdToken(true).catch(() => {});
-    setFirebaseUser(passengerAuth.currentUser);
+    const refreshed = await supabaseRefreshUser();
+    if (!refreshed) return;
+    setAuthUser(refreshed);
     try {
-      const snap = await getDoc(doc(db, 'users', u.uid));
-      if (snap.exists()) {
-        setUserProfile(snap.data() as UserProfile);
+      const profile = await getSupabaseProfile(refreshed.uid);
+      if (profile) {
+        setUserProfile(profile);
       } else {
-        await loadUserProfile(u);
+        await loadUserProfile(refreshed);
       }
     } catch (err) {
       console.warn('Profile refresh warning:', err);
@@ -329,7 +392,7 @@ export function PassengerProvider({ children }: { children: React.ReactNode }) {
 
   const value = useMemo<PassengerContextValue>(
     () => ({
-      firebaseUser,
+      authUser,
       authReady,
       userProfile,
       authModalOpen,
@@ -337,6 +400,7 @@ export function PassengerProvider({ children }: { children: React.ReactNode }) {
       signInEmail,
       signUpEmail,
       resendVerification,
+      sendPasswordReset,
       logout,
       refreshProfile,
       userLocation,
@@ -354,13 +418,14 @@ export function PassengerProvider({ children }: { children: React.ReactNode }) {
       dataLoading,
     }),
     [
-      firebaseUser,
+      authUser,
       authReady,
       userProfile,
       authModalOpen,
       signInEmail,
       signUpEmail,
       resendVerification,
+      sendPasswordReset,
       logout,
       refreshProfile,
       userLocation,

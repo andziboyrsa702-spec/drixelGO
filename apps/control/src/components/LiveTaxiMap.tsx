@@ -131,7 +131,7 @@ export function LiveTaxiMap({
         .addTo(layer);
     });
 
-    // Operator-managed Firestore ranks
+    // Operator-managed Supabase ranks
     ranks.forEach((rk) => {
       const icon = L.divIcon({
         className: '',

@@ -8,7 +8,7 @@ import { AdminControl } from './components/AdminControl.tsx';
 
 function ControlShell() {
   const {
-    firebaseUser,
+    authUser,
     userProfile,
     setAuthModalOpen,
     logout,
@@ -47,7 +47,7 @@ function ControlShell() {
         </div>
 
         <div className="flex items-center gap-2 shrink-0 relative">
-          {firebaseUser ? (
+          {authUser ? (
             <>
               <button
                 type="button"
@@ -70,7 +70,7 @@ function ControlShell() {
               >
                 <UserIcon className="w-3.5 h-3.5 text-zinc-600" />
                 <span className="hidden sm:inline max-w-[140px] truncate">
-                  {userProfile?.displayName || firebaseUser.displayName || 'Operator'}
+                  {userProfile?.displayName || authUser.displayName || 'Operator'}
                 </span>
               </button>
 

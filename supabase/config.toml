@@ -1,0 +1,10 @@
+project_id = "mqjaadtyxslvwyqkoqrs"
+
+[functions.payfast-itn]
+verify_jwt = false
+
+[functions.deliver-push]
+verify_jwt = false
+
+[functions.reconcile-push-receipts]
+verify_jwt = false

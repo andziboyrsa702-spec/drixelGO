@@ -7,13 +7,14 @@ on:
     branches:
       - main
       - "work/**"
+      - "migration/**"
 
 permissions:
   contents: read
 
 jobs:
   validate:
-    name: Type-check apps and build Control
+    name: Test, type-check apps, validate Edge Functions, and build Control
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -25,10 +26,8 @@ jobs:
           cache: npm
       - name: Install locked dependencies
         run: npm ci
-      - name: Install and build Cloud Functions
-        run: npm --prefix functions ci && npm --prefix functions run build
-      - name: Validate Firestore and Storage security rules
-        run: npx --yes firebase-tools@14 emulators:exec --only auth,firestore,storage --project demo-drixgo "npm --prefix functions test"
+      - name: Run automated Supabase migration and security tests
+        run: npm test
       - name: Type-check shared package
         run: npm run lint:shared
       - name: Type-check Passenger app
@@ -39,3 +38,9 @@ jobs:
         run: npm run lint:control
       - name: Build Control app
         run: npm run build:control
+      - name: Set up Deno for Supabase Edge Functions
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check Supabase Edge Functions
+        run: deno check supabase/functions/*/index.ts

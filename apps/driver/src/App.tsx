@@ -16,7 +16,7 @@ import { COLORS } from './theme';
 type DriverTab = 'dispatch' | 'earnings' | 'vehicle';
 
 function DriverShell() {
-  const { firebaseUser, userProfile, setAuthModalOpen, notifications, myTaxis } = useDriver();
+  const { authUser, userProfile, setAuthModalOpen, notifications, myTaxis } = useDriver();
   const isOperator = userProfile?.role === 'operator';
 
   const [tab, setTab] = useState<DriverTab>('dispatch');
@@ -40,7 +40,7 @@ function DriverShell() {
         </View>
 
         <View style={styles.headerActions}>
-          {firebaseUser && (
+          {authUser && (
             <Pressable onPress={() => setNotifOpen(true)} style={styles.iconBtn}>
               <Ionicons name="notifications-outline" size={20} color={COLORS.white} />
               {unreadCount > 0 && (
@@ -53,15 +53,15 @@ function DriverShell() {
 
           <Pressable
             onPress={() => setAuthModalOpen(true)}
-            style={firebaseUser ? styles.profileBtn : styles.signInPill}
+            style={authUser ? styles.profileBtn : styles.signInPill}
           >
             <Ionicons
               name="person"
               size={14}
               color={COLORS.white}
             />
-            <Text style={firebaseUser ? styles.profileBtnText : styles.signInPillText} numberOfLines={1}>
-              {firebaseUser ? userProfile?.displayName?.split(' ')[0] || 'Driver' : 'Sign In'}
+            <Text style={authUser ? styles.profileBtnText : styles.signInPillText} numberOfLines={1}>
+              {authUser ? userProfile?.displayName?.split(' ')[0] || 'Driver' : 'Sign In'}
             </Text>
           </Pressable>
         </View>
@@ -123,7 +123,7 @@ function DriverShell() {
         </Pressable>
       </View>}
 
-      {firebaseUser && <Pressable accessibilityRole="button" accessibilityLabel="Emergency SOS" onPress={() => setSosState({open:true,taxiId:selectedTaxiId || myTaxis[0]?.id})} style={styles.globalSos}><Ionicons name="alert-circle" size={18} color="#FFFFFF"/><Text style={styles.globalSosText}>SOS</Text></Pressable>}
+      {authUser && <Pressable accessibilityRole="button" accessibilityLabel="Emergency SOS" onPress={() => setSosState({open:true,taxiId:selectedTaxiId || myTaxis[0]?.id})} style={styles.globalSos}><Ionicons name="alert-circle" size={18} color="#FFFFFF"/><Text style={styles.globalSosText}>SOS</Text></Pressable>}
       <AuthModal />
       <NotificationsModal open={notifOpen} onClose={() => setNotifOpen(false)} />
       <SosModal

@@ -25,7 +25,7 @@ export interface DetectedTransitHub {
   address: string;
   lat: number;
   lng: number;
-  source: 'osm' | 'firestore';
+  source: 'osm' | 'database';
 }
 
 const HEADERS = {

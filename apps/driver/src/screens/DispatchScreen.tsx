@@ -25,7 +25,7 @@ import {
   driverMarkArrived,
   driverRespondToBooking,
   fetchRoadRoute,
-  formatZar,
+  formatZar, timestampToMillis,
   PlaceSuggestion,
   RoadRouteResult,
   searchMapPlaces,
@@ -53,7 +53,7 @@ export function DispatchScreen({
   onOpenSos,
 }: DispatchScreenProps) {
   const {
-    firebaseUser,
+    authUser,
     setAuthModalOpen,
     driverLocation,
     myTaxis,
@@ -318,7 +318,7 @@ export function DispatchScreen({
     void Linking.openURL(url);
   };
 
-  if (!firebaseUser) {
+  if (!authUser) {
     return (
       <View style={styles.gate}>
         <Ionicons name="car-sport-outline" size={44} color="#111827" />
@@ -364,7 +364,7 @@ export function DispatchScreen({
   const hasValidKyc = Boolean(
     activeKyc?.reviewStatus === 'verified' &&
     activeKyc.licenceExpiryAt &&
-    activeKyc.licenceExpiryAt.toMillis() >= Date.now()
+    timestampToMillis(activeKyc.licenceExpiryAt) >= Date.now()
   );
   const canStartService = isApproved && hasValidKyc;
 

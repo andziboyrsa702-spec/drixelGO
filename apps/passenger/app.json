@@ -35,7 +35,8 @@
         "googleMaps": {
           "apiKey": ""
         }
-      }
+      },
+      "versionCode": 3
     },
     "plugins": [
       [

@@ -37,7 +37,7 @@ export function SosModal({
   activeBookingId = '',
   activeTaxiId = '',
 }: SosModalProps) {
-  const { firebaseUser, userProfile, userLocation, platformConfig, setAuthModalOpen } =
+  const { authUser, userProfile, userLocation, platformConfig, setAuthModalOpen } =
     usePassenger();
 
   const [category, setCategory] = useState<IncidentCategory>('sos_emergency');
@@ -54,7 +54,7 @@ export function SosModal({
   };
 
   const handleSendAlert = async () => {
-    if (!firebaseUser) {
+    if (!authUser) {
       onClose();
       setAuthModalOpen(true);
       return;
@@ -67,8 +67,8 @@ export function SosModal({
     setError(null);
     try {
       const id = await reportIncidentOrSos({
-        reporterUid: firebaseUser.uid,
-        reporterName: userProfile?.displayName || firebaseUser.displayName || 'Passenger',
+        reporterUid: authUser.uid,
+        reporterName: userProfile?.displayName || authUser.displayName || 'Passenger',
         reporterRole: 'passenger',
         bookingId: activeBookingId,
         taxiId: activeTaxiId,

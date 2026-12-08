@@ -13,8 +13,8 @@ begin
     select * from public.bookings
     where status='requested' and expires_at is not null and expires_at <= now()
     order by expires_at
-    for update skip locked
     limit 200
+    for update skip locked
   loop
     update public.vehicles
       set reserved_seats=greatest(0,reserved_seats-v_booking.seats_requested),

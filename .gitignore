@@ -16,3 +16,5 @@ apps/*/ios/
 .DS_Store
 
 supabase/.temp/
+.vercel
+.env*

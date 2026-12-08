@@ -45,6 +45,8 @@ The database migrations are:
 - `supabase/migrations/20261208060000_payfast_settlement.sql` — server-only idempotent PayFast settlement.
 - `supabase/migrations/20261208070000_push_receipts.sql` — server-only Expo receipt ledger.
 - `supabase/migrations/20261208080000_booking_expiry_worker.sql` — trusted stale-request expiry worker.
+- `supabase/migrations/20261208090000_firebase_crosswalk_service_grants.sql` — service-role access for verified account linking.
+- `supabase/migrations/20261208100000_push_delivery_idempotency.sql` — per-notification/per-device push deduplication.
 
 It creates the core PostgreSQL tables for profiles, ranks, routes, vehicles, bookings, driver documents, notifications, push tokens, incidents, audit logs, platform configuration, and payments. It enables RLS, applies initial access policies, and adds the operational tables to Supabase Realtime.
 
@@ -184,7 +186,7 @@ Deploy the function directories under `supabase/functions/` using the Supabase C
 - `DRIXGO_NOTIFICATION_WEBHOOK_SECRET`
 - `DRIXGO_CRON_SECRET`
 
-After deploying `deliver-push`, configure a Supabase Database Webhook on `public.notifications` for INSERT events, targeting `/functions/v1/deliver-push`, and send the `x-drixgo-webhook-secret` header. Configure a scheduled call to `reconcile-push-receipts` every 15 minutes with `x-drixgo-cron-secret`. Schedule `select public.expire_stale_taxi_bookings();` every minute using Supabase Cron, with service-role execution. Use PayFast sandbox credentials and complete a verified end-to-end test before enabling live mode.
+After deploying `deliver-push`, configure a Supabase Database Webhook on `public.notifications` for INSERT events, targeting `/functions/v1/deliver-push`, and send the `x-drixgo-webhook-secret` header. The push delivery ledger deduplicates retries per notification/device token. Configure a scheduled call to `reconcile-push-receipts` every 15 minutes with `x-drixgo-cron-secret`. Schedule `select public.expire_stale_taxi_bookings();` every minute using Supabase Cron, with service-role execution. Use PayFast sandbox credentials and complete a verified end-to-end test before enabling live mode.
 
 ## Current verification status
 

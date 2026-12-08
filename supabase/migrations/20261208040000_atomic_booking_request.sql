@@ -43,7 +43,8 @@ begin
   if p_payment_method not in ('cash','card','digital_wallet') then
     raise exception 'Unsupported payment method';
   end if;
-  if p_pickup_lat not between -90 and 90 or p_destination_lat not between -90 and 90
+  if p_pickup_lat is null or p_destination_lat is null or p_pickup_lng is null or p_destination_lng is null
+     or p_pickup_lat not between -90 and 90 or p_destination_lat not between -90 and 90
      or p_pickup_lng not between -180 and 180 or p_destination_lng not between -180 and 180 then
     raise exception 'Invalid pickup or destination coordinates';
   end if;
@@ -104,7 +105,7 @@ begin
     p_destination_lat, p_destination_lng,
     v_seats, v_fare, v_fee, v_fare-v_fee,
     p_payment_method, 'pending', 'requested',
-    encode(digest(v_pin || gen_random_uuid()::text, 'sha256'),'hex'),
+    encode(digest(v_pin || p_booking_id, 'sha256'),'hex'),
     'pending', v_expires, 0, ''
   ) returning * into v_booking;
 

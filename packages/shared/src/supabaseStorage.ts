@@ -29,8 +29,9 @@ export async function uploadSupabasePhoto(
 
   const extension = contentType === 'image/png' ? 'png' : contentType === 'image/webp' ? 'webp' : 'jpg';
   const folder = params.kind === 'avatar' ? 'avatars' : 'vehicles';
-  const segments = [user.id, folder];
-  if (params.vehicleId) segments.push(params.vehicleId);
+  const segments = params.kind === 'avatar'
+    ? [folder, user.id]
+    : [folder, params.vehicleId as string];
   const suffix = params.photoKind || 'profile';
   const objectPath = [...segments, suffix + '.' + extension].join('/');
   const bytes = new Uint8Array(await blob.arrayBuffer());

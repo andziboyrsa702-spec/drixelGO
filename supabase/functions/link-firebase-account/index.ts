@@ -34,6 +34,7 @@ Deno.serve(async (request) => {
     const userClient = createClient(url, anon, { global: { headers: { Authorization:'Bearer '+supabaseToken } } });
     const { data: { user }, error: userError } = await userClient.auth.getUser(supabaseToken);
     if (userError || !user) return Response.json({ error:'Invalid Supabase session.' },{ status:401, headers:cors });
+    if (!user.email_confirmed_at) return Response.json({ error:'Confirm your Supabase email before linking accounts.' },{ status:403, headers:cors });
     if ((user.email || '').trim().toLowerCase() !== firebaseEmail) {
       return Response.json({ error:'The Firebase and Supabase accounts must use the same verified email.' },{ status:403, headers:cors });
     }

@@ -21,6 +21,8 @@ Deno.serve(async (request) => {
     if (!record?.id || !record.recipient_uid) return new Response('Missing notification record', { status: 400 });
 
     const supabase = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
+    const { data: profile } = await supabase.from('profiles').select('role').eq('id',record.recipient_uid).maybeSingle();
+    const channelId = profile?.role === 'driver' ? 'ride-requests' : 'ride-updates';
     const { data: tokens, error } = await supabase.from('push_tokens')
       .select('expo_push_token,platform').eq('user_id', record.recipient_uid);
     if (error) throw error;
@@ -32,7 +34,7 @@ Deno.serve(async (request) => {
       body: record.body || 'You have a new update.',
       sound: 'default',
       priority: record.type === 'booking' ? 'high' : 'default',
-      channelId: record.type === 'booking' ? 'ride-requests' : 'ride-updates',
+      channelId,
       data: { notificationId: record.id, type: record.type, bookingId: record.booking_id || '' },
     }));
     const response = await fetch('https://exp.host/--/api/v2/push/send', {

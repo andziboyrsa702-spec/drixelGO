@@ -4,6 +4,7 @@ import { getApp } from 'firebase/app';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import WebView from 'react-native-webview';
 import { COLORS } from '../theme';
+import { createSupabasePayfastCheckout, supabase } from '@drixgo/shared';
 
 type CheckoutResponse = {
   actionUrl: string;
@@ -34,12 +35,19 @@ export function PayFastCheckout({
     setHtml(null);
     setError(null);
     setSubmitted(false);
-    const createCheckout = httpsCallable<{ bookingId: string }, CheckoutResponse>(
-      getFunctions(getApp(), 'us-central1'),
-      'createPayfastCheckout',
-    );
-    createCheckout({ bookingId })
-      .then(({ data }) => {
+    const createCheckout = async (): Promise<CheckoutResponse> => {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session) return createSupabasePayfastCheckout(bookingId);
+      // Keep the existing Firebase checkout during the staged account migration.
+      const legacyCheckout = httpsCallable<{ bookingId: string }, CheckoutResponse>(
+        getFunctions(getApp(), 'us-central1'),
+        'createPayfastCheckout',
+      );
+      const { data } = await legacyCheckout({ bookingId });
+      return data;
+    };
+    createCheckout()
+      .then((data) => {
         if (!active) return;
         const inputs = Object.entries(data.fields)
           .map(([key, value]) => `<input type="hidden" name="${escapeHtml(key)}" value="${escapeHtml(value)}">`)

@@ -1,4 +1,5 @@
 name: DrixGO CI
+# Migration branch validation runs with synchronized workspace lockfiles.
 
 on:
   pull_request:

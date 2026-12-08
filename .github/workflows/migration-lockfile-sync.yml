@@ -35,6 +35,14 @@ jobs:
         run: |
           npm install --package-lock-only --ignore-scripts
           npm --prefix functions install --package-lock-only --ignore-scripts
+      - name: Install synchronized dependencies
+        run: npm ci
+      - name: Validate Cloud Functions
+        run: npm --prefix functions ci && npm --prefix functions run build
+      - name: Type-check shared and all apps
+        run: npm run lint
+      - name: Build Control
+        run: npm run build:control
       - name: Commit generated lockfiles
         run: |
           git add package-lock.json functions/package-lock.json

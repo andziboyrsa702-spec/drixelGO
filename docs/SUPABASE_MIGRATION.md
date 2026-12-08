@@ -82,10 +82,12 @@ Private KYC documents must use a separate private bucket and per-user/administra
 ### Phase 3 — application clients
 - [x] Add a shared Supabase client with persistent Expo Auth sessions.
 - [x] Add web client configuration for Control.
+- [x] Add shared Supabase email/password auth helpers (not yet wired into app screens).
+- [x] Add direct Supabase Storage photo upload helper using the existing bucket RLS object paths (not yet wired into profile/vehicle screens).
 - [ ] Replace Firebase Auth and Firestore listeners in all three app contexts only after the account and server-operation migration paths are ready.
 - Replace shared Firestore services behind stable domain-level service functions.
 - Migrate Passenger, Driver, and Control contexts to Supabase Auth and Realtime.
-- Replace Firebase photo proxy uploads with direct authenticated Supabase Storage uploads.
+- Replace Firebase photo proxy uploads with direct authenticated Supabase Storage uploads. The new helper requires a Supabase Auth session; it must not be called by the still-Firebase-authenticated app until account sign-in/crosswalk migration is complete.
 
 ### Phase 4 — data and account migration
 - Export and reconcile Firestore records before import.

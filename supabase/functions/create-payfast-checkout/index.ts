@@ -1,5 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.0';
-import CryptoJS from 'https://esm.sh/crypto-js@4.2.0';
+import { createHash } from 'node:crypto';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -24,7 +24,7 @@ function signPayfastFields(fields: Record<string, string>, passphrase: string): 
   if (passphrase) {
     pairs.push(`passphrase=${phpUrlEncode(passphrase)}`);
   }
-  return CryptoJS.MD5(pairs.join('&')).toString(CryptoJS.enc.Hex);
+  return createHash('md5').update(pairs.join('&')).digest('hex');
 }
 
 function isLiveMode(): boolean {

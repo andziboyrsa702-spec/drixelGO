@@ -1,5 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.0';
-import CryptoJS from 'https://esm.sh/crypto-js@4.2.0';
+import { createHash } from 'node:crypto';
 
 function phpUrlEncode(value: string): string {
   return encodeURIComponent(value.trim())
@@ -22,7 +22,7 @@ function buildParamString(fields: Record<string, string>, passphrase: string): s
 }
 
 function signPayfastFields(fields: Record<string, string>, passphrase: string): string {
-  return CryptoJS.MD5(buildParamString(fields, passphrase)).toString(CryptoJS.enc.Hex);
+  return createHash('md5').update(buildParamString(fields, passphrase)).digest('hex');
 }
 
 function safeEqual(a: string, b: string): boolean {

@@ -76,7 +76,7 @@ Private KYC documents use the `drixgo-kyc-private` bucket created by the third m
 ### Phase 2 — secure backend operations
 - Implement transactional RPCs for booking creation, driver acceptance, seat reservations, boarding PIN verification, cancellation, and trip completion.
 - Implement Edge Functions for privileged administration, payment-provider callbacks, notification dispatch, and KYC review.
-- Configure Realtime subscriptions for live vehicles, bookings, and notifications.
+- Configure Realtime subscriptions for live vehicles, bookings, and notifications. Shared notification subscription helper is authored; vehicle/booking subscriptions and server-side Expo push dispatch are still outstanding.
 - Add automated RLS and concurrency tests.
 
 ### Phase 3 — application clients

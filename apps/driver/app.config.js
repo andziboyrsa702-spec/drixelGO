@@ -9,7 +9,7 @@ module.exports = ({ config }) => ({
       ...base.android.config,
       googleMaps: {
         ...base.android.config?.googleMaps,
-        apiKey: process.env.GOOGLE_MAPS_API_KEY || "",
+        apiKey: process.env.GOOGLE_MAPS_API_KEY || base.android.config?.googleMaps?.apiKey || "",
       },
     },
   },

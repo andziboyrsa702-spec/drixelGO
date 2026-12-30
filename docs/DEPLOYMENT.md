@@ -30,7 +30,7 @@ Do not put access tokens or API keys in the repository.
 
 ### Google Maps API keys
 
-Both app configs support a dynamic `GOOGLE_MAPS_API_KEY` environment variable through their `app.config.js` files. Configure this variable in the Expo dashboard for the relevant EAS build environment (at minimum `preview`; configure `production` before production builds). Restrict the Google Cloud key to the required Android package names and Maps SDKs. Do not commit the key.
+Both app configs support a dynamic `GOOGLE_MAPS_API_KEY` environment variable through their `app.config.js` files. Create `GOOGLE_MAPS_API_KEY` in each Expo project under Project settings → Environment variables, using the `preview` environment for internal APKs and `production` for store builds. Use Sensitive visibility (not Secret) because EAS CLI must resolve the dynamic app config; the key is embedded in the Android app and must be restricted in Google Cloud to the relevant Android package name and signing certificate SHA-1, with only the required Maps SDK enabled. Do not commit the key. The `eas.json` profiles explicitly select their matching Expo environments.
 
 The build workflow warns if this key is not configured. APK compilation can still complete without it, but native Google Maps tiles may not load.
 

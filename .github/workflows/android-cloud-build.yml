@@ -10,22 +10,38 @@ on:
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/android-cloud-build.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "apps/passenger/**"
+      - "apps/driver/**"
+      - "packages/shared/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/android-cloud-build.yml"
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: drixgo-android-apks-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build-android:
-    name: Build updated Passenger and Driver APKs
+    name: Build and package ${{ matrix.app }} APK
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [passenger, driver]
     steps:
-      - name: Check out latest source
+      - name: Check out the exact source revision
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref_name }}
-          token: ${{ secrets.GITHUB_TOKEN }}
+          ref: ${{ github.sha }}
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -34,41 +50,76 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
 
-      - name: Install monorepo dependencies
+      - name: Install locked monorepo dependencies
         run: npm ci
 
       - name: Install Expo Application Services CLI
         run: npm install --global eas-cli
 
-      - name: Link Expo projects and submit both APK builds
+      - name: Validate Expo configuration and credentials
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
           set -euo pipefail
-          if [ -z "${EXPO_TOKEN:-}" ]; then
-            echo "::error::Missing EXPO_TOKEN repository secret."
-            exit 1
+          test -n "${EXPO_TOKEN:-}" || { echo "::error::Missing EXPO_TOKEN repository secret."; exit 1; }
+          APP="${{ matrix.app }}"
+          PROJECT_ID="$(node -e "const c=require('./apps/$APP/app.json').expo; process.stdout.write(c.extra?.eas?.projectId || '')")"
+          test -n "$PROJECT_ID" || { echo "::error::Missing EAS project ID in apps/$APP/app.json."; exit 1; }
+          echo "EAS project linked: $PROJECT_ID"
+          if [ -z "${GOOGLE_MAPS_API_KEY:-}" ]; then
+            echo "::warning::GOOGLE_MAPS_API_KEY is not configured as an EAS environment variable. The APK can build, but Google Maps tiles may not load."
           fi
 
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - name: Build Android APK and wait for completion
+        working-directory: apps/${{ matrix.app }}
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          eas build --platform android --profile preview --non-interactive --wait
 
-          for app in passenger driver; do
-            echo "Preparing updated DrixGO ${app} app..."
-            cd "apps/${app}"
+      - name: Find the finished build for this exact commit
+        working-directory: apps/${{ matrix.app }}
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          eas build:list --platform android --status finished --build-profile preview --git-commit-hash "$GITHUB_SHA" --limit 1 --json > "$RUNNER_TEMP/eas-builds.json"
+          BUILD_ID="$(node -e "const x=require(process.env.RUNNER_TEMP+'/eas-builds.json'); const b=Array.isArray(x)?x[0]:x; if(!b?.id) process.exit(2); process.stdout.write(b.id)")"
+          echo "BUILD_ID=$BUILD_ID" >> "$GITHUB_ENV"
+          echo "EXPO_BUILD_URL=https://expo.dev/accounts/drixgoo/projects/drixgo-${{ matrix.app }}/builds/$BUILD_ID" >> "$GITHUB_ENV"
+          echo "Expo build: https://expo.dev/accounts/drixgoo/projects/drixgo-${{ matrix.app }}/builds/$BUILD_ID"
 
-            PROJECT_ID=$(node -e "const c=require('./app.json').expo; process.stdout.write(c.extra?.eas?.projectId || '')")
-            if [ -z "$PROJECT_ID" ]; then
-              eas init --force --non-interactive
-              cd ../..
-              git add "apps/${app}/app.json"
-              if ! git diff --cached --quiet; then
-                git commit -m "Link DrixGO ${app} app to Expo"
-                git push origin "$GITHUB_REF_NAME"
-              fi
-              cd "apps/${app}"
+      - name: Download the completed APK
+        working-directory: apps/${{ matrix.app }}
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          eas build:download --id "$BUILD_ID" --json > "$RUNNER_TEMP/eas-download.json"
+          APK_PATH="$(node -e "const x=require(process.env.RUNNER_TEMP+'/eas-download.json'); if(!x.path) process.exit(2); process.stdout.write(x.path)")"
+          test -s "$APK_PATH" || { echo "::error::EAS did not produce a downloadable APK."; exit 1; }
+          mkdir -p "$RUNNER_TEMP/drixgo-apks"
+          cp "$APK_PATH" "$RUNNER_TEMP/drixgo-apks/drixgo-${{ matrix.app }}.apk"
+          echo "APK_PATH=$RUNNER_TEMP/drixgo-apks/drixgo-${{ matrix.app }}.apk" >> "$GITHUB_ENV"
+
+      - name: Upload installable APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: drixgo-${{ matrix.app }}-android-apk
+          path: ${{ runner.temp }}/drixgo-apks/drixgo-${{ matrix.app }}.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish installation details
+        if: always()
+        run: |
+          {
+            echo "### DrixGO ${{ matrix.app }} Android build"
+            if [ -n "${EXPO_BUILD_URL:-}" ]; then
+              echo "- [Open Expo build and install page]($EXPO_BUILD_URL)"
             fi
-
-            eas build --platform android --profile preview --non-interactive --no-wait
-            cd ../..
-          done
+            if [ -n "${APK_PATH:-}" ] && [ -s "$APK_PATH" ]; then
+              echo "- APK downloaded and uploaded as workflow artifact: `drixgo-${{ matrix.app }}-android-apk`"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
